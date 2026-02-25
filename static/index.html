@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zen Citizen — Civic Intelligence Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Reset & Base ───────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:         #0b0f1a;
+      --bg2:        #111827;
+      --surface:    #1a2235;
+      --surface2:   #1f2d44;
+      --border:     rgba(99,162,255,0.12);
+      --accent:     #3b82f6;
+      --accent2:    #60a5fa;
+      --accent-glow:rgba(59,130,246,0.25);
+      --official:   #22c55e;
+      --community:  #f59e0b;
+      --text:       #e2e8f0;
+      --muted:      #64748b;
+      --danger:     #ef4444;
+      --radius:     14px;
+      --radius-sm:  8px;
+      --transition: 0.22s cubic-bezier(.4,0,.2,1);
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated background blobs ──────────────────────────────────── */
+    .bg-blobs {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 0; overflow: hidden;
+    }
+    .blob {
+      position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.12;
+      animation: drift 18s ease-in-out infinite alternate;
+    }
+    .blob-1 { width: 600px; height: 600px; background: #3b82f6; top: -200px; left: -200px; animation-delay: 0s; }
+    .blob-2 { width: 500px; height: 500px; background: #8b5cf6; bottom: -200px; right: -150px; animation-delay: -6s; }
+    .blob-3 { width: 350px; height: 350px; background: #06b6d4; top: 40%; left: 50%; animation-delay: -12s; }
+    @keyframes drift {
+      from { transform: translate(0,0) scale(1); }
+      to   { transform: translate(40px,30px) scale(1.08); }
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      position: relative; z-index: 10;
+      padding: 28px 40px 20px;
+      display: flex; align-items: center; gap: 14px;
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+      background: rgba(11,15,26,0.7);
+    }
+    .logo-icon {
+      width: 44px; height: 44px; background: linear-gradient(135deg,#3b82f6,#8b5cf6);
+      border-radius: 12px; display: flex; align-items: center; justify-content: center;
+      font-size: 22px; flex-shrink: 0;
+      box-shadow: 0 0 24px rgba(59,130,246,0.4);
+    }
+    .logo-text h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; color: #fff; }
+    .logo-text p  { font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+    .header-badge {
+      margin-left: auto; padding: 5px 12px;
+      background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.3);
+      border-radius: 20px; font-size: 11px; font-weight: 600; color: var(--accent2);
+      letter-spacing: 0.5px;
+    }
+
+    /* ── Main Layout ─────────────────────────────────────────────────── */
+    main {
+      position: relative; z-index: 10;
+      max-width: 860px; margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    /* ── Hero ─────────────────────────────────────────────────────────── */
+    .hero { text-align: center; margin-bottom: 44px; }
+    .hero h2 {
+      font-size: clamp(28px, 5vw, 46px); font-weight: 800;
+      line-height: 1.15; letter-spacing: -1px;
+      background: linear-gradient(135deg, #fff 30%, #93c5fd 80%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero p {
+      margin-top: 14px; font-size: 16px; color: var(--muted);
+      max-width: 520px; margin-left: auto; margin-right: auto; line-height: 1.7;
+    }
+
+    /* ── Search Box ──────────────────────────────────────────────────── */
+    .search-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px; padding: 20px;
+      box-shadow: 0 4px 40px rgba(0,0,0,0.4), 0 0 0 1px rgba(99,162,255,0.06);
+      transition: box-shadow var(--transition);
+    }
+    .search-card:focus-within {
+      box-shadow: 0 4px 60px rgba(0,0,0,0.5), 0 0 0 2px rgba(59,130,246,0.3);
+    }
+    .search-row {
+      display: flex; gap: 12px; align-items: center;
+    }
+    #questionInput {
+      flex: 1; background: var(--bg2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 20px;
+      font-size: 15px; font-family: 'Inter', sans-serif;
+      color: var(--text); outline: none;
+      transition: border-color var(--transition);
+      resize: none; min-height: 52px; max-height: 150px; line-height: 1.5;
+    }
+    #questionInput::placeholder { color: var(--muted); }
+    #questionInput:focus { border-color: rgba(59,130,246,0.5); }
+    #askBtn {
+      padding: 14px 28px; border: none; cursor: pointer;
+      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      border-radius: var(--radius); font-size: 15px; font-weight: 700;
+      color: #fff; letter-spacing: 0.3px; white-space: nowrap;
+      transition: transform var(--transition), box-shadow var(--transition);
+      box-shadow: 0 4px 20px rgba(59,130,246,0.3);
+      display: flex; align-items: center; gap: 8px;
+    }
+    #askBtn:hover:not(:disabled) {
+      transform: translateY(-1px); box-shadow: 0 6px 28px rgba(59,130,246,0.5);
+    }
+    #askBtn:active:not(:disabled) { transform: translateY(0); }
+    #askBtn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .quick-chips {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;
+    }
+    .chip {
+      padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 500;
+      background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.2);
+      color: var(--accent2); cursor: pointer;
+      transition: background var(--transition), border-color var(--transition);
+    }
+    .chip:hover {
+      background: rgba(59,130,246,0.18); border-color: rgba(59,130,246,0.4);
+    }
+
+    /* ── Loading ─────────────────────────────────────────────────────── */
+    #loading {
+      display: none; text-align: center; padding: 60px 20px;
+    }
+    .spinner {
+      width: 48px; height: 48px; border-radius: 50%;
+      border: 3px solid rgba(59,130,246,0.15);
+      border-top-color: var(--accent);
+      animation: spin 0.8s linear infinite; margin: 0 auto 20px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { color: var(--muted); font-size: 14px; }
+    .loading-sources {
+      display: flex; justify-content: center; gap: 12px; margin-top: 14px;
+    }
+    .source-pill {
+      padding: 4px 14px; border-radius: 20px; font-size: 11px; font-weight: 600;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    .source-pill.yt { background: rgba(255,0,0,0.12); color: #ff6b6b; animation-delay: 0s; }
+    .source-pill.rd { background: rgba(255,87,34,0.12); color: #ff8a65; animation-delay: 0.3s; }
+    .source-pill.tw { background: rgba(29,161,242,0.12); color: #60a5fa; animation-delay: 0.6s; }
+    @keyframes pulse { 0%,100%{opacity:0.4} 50%{opacity:1} }
+
+    /* ── Meta Bar (domain / confidence) ─────────────────────────────── */
+    #metaBar {
+      display: none;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 20px;
+      margin-bottom: 24px;
+      display: none; gap: 16px; flex-wrap: wrap; align-items: center;
+    }
+    #metaBar.visible { display: flex; }
+    .meta-item { display: flex; align-items: center; gap: 8px; }
+    .meta-label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .domain-badge {
+      padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 700;
+      background: linear-gradient(135deg,rgba(59,130,246,0.2),rgba(139,92,246,0.2));
+      border: 1px solid rgba(99,162,255,0.3); color: var(--accent2);
+      text-transform: capitalize;
+    }
+    .conf-bar-wrap {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .conf-bar {
+      width: 100px; height: 6px; background: var(--bg2); border-radius: 3px; overflow: hidden;
+    }
+    .conf-fill {
+      height: 100%; border-radius: 3px;
+      transition: width 0.8s cubic-bezier(.4,0,.2,1);
+    }
+    .conf-fill.high  { background: linear-gradient(90deg, #22c55e, #86efac); }
+    .conf-fill.medium{ background: linear-gradient(90deg, #f59e0b, #fcd34d); }
+    .conf-fill.low   { background: linear-gradient(90deg, #ef4444, #fca5a5); }
+    .conf-score { font-size: 13px; font-weight: 700; }
+    .conf-score.high   { color: #22c55e; }
+    .conf-score.medium { color: #f59e0b; }
+    .conf-score.low    { color: #ef4444; }
+    .keywords-wrap { display: flex; gap: 6px; flex-wrap: wrap; }
+    .kw-tag {
+      padding: 3px 10px; border-radius: 10px; font-size: 11px; font-weight: 600;
+      background: rgba(99,162,255,0.08); border: 1px solid rgba(99,162,255,0.2);
+      color: var(--accent2);
+    }
+    .meta-separator { width: 1px; height: 28px; background: var(--border); }
+
+    /* ── Results ─────────────────────────────────────────────────────── */
+    #results { display: none; }
+    .results-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .results-header h3 {
+      font-size: 14px; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.8px;
+    }
+    .results-count {
+      padding: 4px 10px; border-radius: 8px; font-size: 11px; font-weight: 700;
+      background: rgba(59,130,246,0.12); color: var(--accent2);
+    }
+    .steps-list { display: flex; flex-direction: column; gap: 16px; }
+
+    /* ── Step Card ───────────────────────────────────────────────────── */
+    .step-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 22px 24px;
+      transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+      animation: slideUp 0.4s ease both;
+    }
+    .step-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+      border-color: rgba(99,162,255,0.25);
+    }
+    .step-card.official { border-left: 3px solid var(--official); }
+    .step-card.community { border-left: 3px solid var(--community); }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .card-top {
+      display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px;
+    }
+    .step-number {
+      width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 800;
+    }
+    .official .step-number {
+      background: rgba(34,197,94,0.15); color: var(--official);
+    }
+    .community .step-number {
+      background: rgba(245,158,11,0.15); color: var(--community);
+    }
+    .card-title { font-size: 16px; font-weight: 700; color: #fff; line-height: 1.35; }
+    .source-badge {
+      margin-left: auto; padding: 4px 10px; border-radius: 20px;
+      font-size: 10px; font-weight: 700; white-space: nowrap; flex-shrink: 0;
+      text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    .official .source-badge {
+      background: rgba(34,197,94,0.12); color: var(--official);
+      border: 1px solid rgba(34,197,94,0.3);
+    }
+    .community .source-badge {
+      background: rgba(245,158,11,0.12); color: var(--community);
+      border: 1px solid rgba(245,158,11,0.3);
+    }
+
+    .card-details {
+      font-size: 14px; color: #94a3b8; line-height: 1.75;
+      margin-bottom: 16px; padding-left: 46px;
+    }
+
+    .card-footer {
+      display: flex; align-items: center; gap: 12px;
+      padding-left: 46px; flex-wrap: wrap;
+    }
+    .platform-tag {
+      font-size: 11px; font-weight: 700; padding: 3px 10px;
+      border-radius: 6px; text-transform: uppercase; letter-spacing: 0.3px;
+    }
+    .platform-tag.youtube { background: rgba(255,0,0,0.1); color: #ff6b6b; }
+    .platform-tag.reddit  { background: rgba(255,87,34,0.1); color: #ff8a65; }
+    .platform-tag.twitter { background: rgba(29,161,242,0.1); color: #60a5fa; }
+    .platform-tag.web     { background: rgba(99,102,241,0.1); color: #a5b4fc; }
+
+    .cred-score {
+      display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted);
+    }
+    .cred-dots { display: flex; gap: 3px; }
+    .cred-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--surface2);
+    }
+    .cred-dot.filled { background: var(--accent2); }
+
+    .source-link {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 16px; border-radius: 10px;
+      background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.25);
+      color: var(--accent2); font-size: 12px; font-weight: 600;
+      text-decoration: none;
+      transition: background var(--transition), border-color var(--transition), transform var(--transition);
+    }
+    .source-link:hover {
+      background: rgba(59,130,246,0.2); border-color: rgba(59,130,246,0.5);
+      transform: translateX(2px);
+    }
+    .source-link svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* ── Error ───────────────────────────────────────────────────────── */
+    .error-box {
+      background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25);
+      border-radius: var(--radius); padding: 20px 24px; display: flex;
+      align-items: flex-start; gap: 14px; color: #fca5a5; font-size: 14px; line-height: 1.6;
+    }
+    .error-icon { font-size: 22px; flex-shrink: 0; }
+
+    /* ── Empty ───────────────────────────────────────────────────────── */
+    .empty-state {
+      text-align: center; padding: 48px 20px; color: var(--muted);
+    }
+    .empty-state .empty-icon { font-size: 48px; margin-bottom: 16px; }
+    .empty-state p { font-size: 15px; line-height: 1.6; }
+
+    /* ── Footer ────────────────────────────────────────────────────────*/
+    .page-footer {
+      position: relative; z-index: 10; text-align: center;
+      padding: 24px; font-size: 12px; color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+
+    /* ── Responsive ────────────────────────────────────────────────────*/
+    @media (max-width: 600px) {
+      header { padding: 18px 20px; }
+      main { padding: 32px 16px 60px; }
+      .search-row { flex-direction: column; }
+      #askBtn { width: 100%; justify-content: center; }
+      .card-footer { flex-direction: column; align-items: flex-start; }
+      .source-link { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Animated background -->
+<div class="bg-blobs">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="logo-icon">🏛️</div>
+  <div class="logo-text">
+    <h1>Zen Citizen</h1>
+    <p>Civic Intelligence Engine</p>
+  </div>
+  <span class="header-badge">v2.0 · India</span>
+</header>
+
+<!-- Main -->
+<main>
+  <!-- Hero -->
+  <div class="hero">
+    <h2>Ask any government service<br/>question, get verified answers</h2>
+    <p>
+      Fetches real-time information from official government portals,
+      trusted civic communities, and verified sources — ranked by credibility.
+    </p>
+  </div>
+
+  <!-- Search -->
+  <div class="search-card">
+    <div class="search-row">
+      <textarea
+        id="questionInput"
+        rows="1"
+        placeholder="e.g. How do I recover my 10th board certificate if lost?"
+        aria-label="Ask a civic question"
+      ></textarea>
+      <button id="askBtn" onclick="submitQuestion()">
+        <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16">
+          <path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" />
+        </svg>
+        Ask Now
+      </button>
+    </div>
+    <div class="quick-chips">
+      <span class="chip" onclick="fillQuestion(this)">How to get a PAN card?</span>
+      <span class="chip" onclick="fillQuestion(this)">Aadhaar address update process</span>
+      <span class="chip" onclick="fillQuestion(this)">How to file ITR online?</span>
+      <span class="chip" onclick="fillQuestion(this)">Passport renewal steps</span>
+      <span class="chip" onclick="fillQuestion(this)">Driving licence application procedure</span>
+    </div>
+  </div>
+
+  <!-- Loading -->
+  <div id="loading" style="display:none; margin-top: 40px;">
+    <div class="spinner"></div>
+    <div class="loading-text">Searching official and community sources…</div>
+    <div class="loading-sources">
+      <span class="source-pill yt">▶ YouTube</span>
+      <span class="source-pill rd">● Reddit</span>
+      <span class="source-pill tw">✦ Twitter/X</span>
+    </div>
+  </div>
+
+  <!-- Meta bar -->
+  <div id="metaBar" style="margin-top:32px;">
+    <div class="meta-item">
+      <span class="meta-label">Domain</span>
+      <span class="domain-badge" id="domainBadge">—</span>
+    </div>
+    <div class="meta-separator"></div>
+    <div class="meta-item">
+      <span class="meta-label">Confidence</span>
+      <div class="conf-bar-wrap">
+        <div class="conf-bar"><div class="conf-fill" id="confFill" style="width:0%"></div></div>
+        <span class="conf-score" id="confScore">0</span>
+      </div>
+      <span id="confLabel" style="font-size:11px; font-weight:600; color:var(--muted)"></span>
+    </div>
+    <div class="meta-separator"></div>
+    <div class="meta-item" style="flex-wrap:wrap; gap:6px;">
+      <span class="meta-label">Keywords</span>
+      <div class="keywords-wrap" id="keywordsWrap"></div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="results" style="margin-top: 28px;">
+    <div class="results-header">
+      <h3>Research Results</h3>
+      <span class="results-count" id="resultsCount">0 sources</span>
+    </div>
+    <div class="steps-list" id="stepsList"></div>
+  </div>
+
+</main>
+
+<div class="page-footer">
+  Zen Citizen — Civic Intelligence Engine &nbsp;·&nbsp; Powered by YouTube · Reddit · Twitter/X
+</div>
+
+<script>
+  // ── Auto-resize textarea ──────────────────────────────────────────────
+  const textarea = document.getElementById('questionInput');
+  textarea.addEventListener('input', () => {
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.min(textarea.scrollHeight, 150) + 'px';
+  });
+  textarea.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submitQuestion();
+    }
+  });
+
+  function fillQuestion(el) {
+    textarea.value = el.textContent.trim();
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.min(textarea.scrollHeight, 150) + 'px';
+    textarea.focus();
+  }
+
+  // ── Platform detection from URL ────────────────────────────────────
+  function detectPlatform(url) {
+    url = (url || '').toLowerCase();
+    if (url.includes('youtube.com') || url.includes('youtu.be')) return 'youtube';
+    if (url.includes('reddit.com')) return 'reddit';
+    if (url.includes('twitter.com') || url.includes('x.com')) return 'twitter';
+    return 'web';
+  }
+
+  function platformLabel(platform) {
+    return { youtube: '▶ YouTube', reddit: '● Reddit', twitter: '✦ Twitter/X', web: '🌐 Web' }[platform] || '🌐 Web';
+  }
+
+  // ── Credibility dots ───────────────────────────────────────────────
+  function credDots(score, total = 5) {
+    const filled = Math.round(score * total);
+    let html = '<div class="cred-dots">';
+    for (let i = 0; i < total; i++) {
+      html += `<div class="cred-dot${i < filled ? ' filled' : ''}"></div>`;
+    }
+    return html + '</div>';
+  }
+
+  // ── Show/hide helpers ──────────────────────────────────────────────
+  function show(id) { document.getElementById(id).style.display = 'block'; }
+  function hide(id) { document.getElementById(id).style.display = 'none'; }
+
+  // ── Main submit ────────────────────────────────────────────────────
+  async function submitQuestion() {
+    const question = textarea.value.trim();
+    if (!question) { textarea.focus(); return; }
+
+    const btn = document.getElementById('askBtn');
+    btn.disabled = true;
+    btn.innerHTML = `<div style="width:16px;height:16px;border:2px solid rgba(255,255,255,0.3);border-top-color:#fff;border-radius:50%;animation:spin 0.7s linear infinite"></div> Searching…`;
+
+    // Clear previous results
+    document.getElementById('metaBar').classList.remove('visible');
+    hide('results');
+    hide('loading');
+
+    const stepsEl = document.getElementById('stepsList');
+    stepsEl.innerHTML = '';
+
+    show('loading');
+
+    try {
+      const res = await fetch('/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, use_cache: true }),
+      });
+
+      hide('loading');
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showError(err.detail || `Server error ${res.status}`);
+        return;
+      }
+
+      const data = await res.json();
+      renderMeta(data);
+      renderSteps(data);
+
+    } catch (err) {
+      hide('loading');
+      showError('Could not connect to the server. Make sure the backend is running on port 8000.');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" /></svg> Ask Now`;
+    }
+  }
+
+  // ── Render meta bar ────────────────────────────────────────────────
+  function renderMeta(data) {
+    const metaBar = document.getElementById('metaBar');
+
+    // Domain
+    document.getElementById('domainBadge').textContent = (data.domain || 'general').replace(/_/g,' ');
+
+    // Confidence
+    const conf = data.confidence || {};
+    const score = conf.score || 0;
+    const label = (conf.label || 'Low').toLowerCase();
+    const confFill = document.getElementById('confFill');
+    confFill.style.width = '0%';
+    confFill.className = 'conf-fill';
+    setTimeout(() => {
+      confFill.style.width = score + '%';
+      confFill.classList.add(label);
+    }, 50);
+    const confScore = document.getElementById('confScore');
+    confScore.textContent = score + '/100';
+    confScore.className = 'conf-score ' + label;
+    const confLabelEl = document.getElementById('confLabel');
+    confLabelEl.textContent = conf.label || '';
+    confLabelEl.style.color = label === 'high' ? '#22c55e' : label === 'medium' ? '#f59e0b' : '#ef4444';
+
+    // Keywords
+    const kw = data.keywords || [];
+    document.getElementById('keywordsWrap').innerHTML = kw.map(k =>
+      `<span class="kw-tag">${k}</span>`
+    ).join('');
+
+    metaBar.classList.add('visible');
+  }
+
+  // ── Render step cards ──────────────────────────────────────────────
+  function renderSteps(data) {
+    const steps = data.steps || [];
+    const stepsEl = document.getElementById('stepsList');
+    const resultsEl = document.getElementById('results');
+
+    document.getElementById('resultsCount').textContent =
+      `${steps.length} source${steps.length !== 1 ? 's' : ''}`;
+
+    resultsEl.style.display = 'block';
+
+    if (steps.length === 0) {
+      stepsEl.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">🔍</div>
+          <p>No results found. Try rephrasing your question<br/>or check your API keys in <code>.env</code>.</p>
+        </div>
+      `;
+      return;
+    }
+
+    stepsEl.innerHTML = steps.map((step, i) => {
+      const isOff = step.is_official;
+      const platform = detectPlatform(step.source);
+      const credPct = Math.round((step.credibility_score || 0) * 100);
+      const delay = i * 0.07;
+
+      return `
+        <div class="step-card ${isOff ? 'official' : 'community'}" style="animation-delay:${delay}s">
+          <div class="card-top">
+            <div class="step-number">${step.step}</div>
+            <div class="card-title">${escHtml(step.title || 'Relevant Information')}</div>
+            <span class="source-badge">${isOff ? '✓ Official' : '⚠ Community'}</span>
+          </div>
+          <div class="card-details">${escHtml(step.details || '')}</div>
+          <div class="card-footer">
+            <span class="platform-tag ${platform}">${platformLabel(platform)}</span>
+            <div class="cred-score">
+              ${credDots(step.credibility_score || 0)}
+              <span>${credPct}% credible</span>
+            </div>
+            ${step.source ? `
+              <a class="source-link" href="${escAttr(step.source)}" target="_blank" rel="noopener noreferrer">
+                View Source
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M11 3H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-5M13 3h4m0 0v4m0-4L9 11" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </a>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // ── Error display ──────────────────────────────────────────────────
+  function showError(msg) {
+    const stepsEl = document.getElementById('stepsList');
+    const resultsEl = document.getElementById('results');
+    resultsEl.style.display = 'block';
+    document.getElementById('resultsCount').textContent = 'Error';
+    stepsEl.innerHTML = `
+      <div class="error-box">
+        <span class="error-icon">⚠️</span>
+        <div>${escHtml(msg)}</div>
+      </div>`;
+  }
+
+  // ── Escape helpers ─────────────────────────────────────────────────
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  function escAttr(str) { return String(str).replace(/"/g,'&quot;'); }
+</script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+"""
+intelligence/summarizer.py
+───────────────────────────
+Extractive text summarization — no external LLM or API required.
+
+Given a transcript string, this module:
+1. Splits into sentences
+2. Scores each sentence by TF-IDF importance within the transcript
+3. Returns top sentences as a summary + key_points list
+4. Classifies the topic domain using the existing domain_classifier
+
+This approach runs 100% locally and is fast.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import List, Tuple
+
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+from intelligence.domain_classifier import classify_domain
+
+logger = logging.getLogger(__name__)
+
+_MIN_SENTENCE_WORDS = 6      # sentences shorter than this are skipped
+_SUMMARY_SENTENCES = 3       # sentences merged into the summary paragraph
+_KEY_POINT_SENTENCES = 5     # sentences returned as individual bullet points
+
+
+@dataclass
+class SummaryResult:
+    video_summary: str
+    key_points: List[str] = field(default_factory=list)
+    topic_category: str = "general"
+    domain_confidence: float = 0.0
+
+
+def _split_sentences(text: str) -> List[str]:
+    """
+    Split transcript into sentences.
+    Handles abbreviations and decimal numbers gracefully.
+    """
+    # Replace known abbreviations to avoid false splits
+    text = re.sub(r"\b(Mr|Mrs|Dr|Prof|Sr|Jr|vs|etc|i\.e|e\.g)\.", r"\1<DOT>", text)
+    # Split on . ! ? followed by whitespace and capital letter
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+    # Restore abbreviations
+    sentences = [s.replace("<DOT>", ".").strip() for s in sentences]
+    # Filter short/empty sentences
+    return [
+        s for s in sentences
+        if s and len(s.split()) >= _MIN_SENTENCE_WORDS
+    ]
+
+
+def _score_sentences(
+    sentences: List[str],
+) -> List[Tuple[float, str]]:
+    """
+    Score each sentence by its TF-IDF cosine similarity to the full transcript.
+    Returns list of (score, sentence) sorted descending.
+    """
+    if not sentences:
+        return []
+
+    try:
+        vectorizer = TfidfVectorizer(
+            stop_words="english",
+            ngram_range=(1, 2),
+            min_df=1,
+            sublinear_tf=True,
+        )
+        # Full transcript = concatenation of all sentences (the "document")
+        full_text = " ".join(sentences)
+        all_docs = sentences + [full_text]
+        tfidf_matrix = vectorizer.fit_transform(all_docs)
+
+        # Cosine similarity of each sentence to the full transcript vector
+        sentence_vecs = tfidf_matrix[:-1]
+        full_vec = tfidf_matrix[-1]
+
+        scores = cosine_similarity(sentence_vecs, full_vec).flatten()
+
+        return sorted(
+            zip(scores.tolist(), sentences),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Sentence scoring failed: %s", exc)
+        return [(0.5, s) for s in sentences]  # fallback: equal scores
+
+
+def _clean_sentence(s: str) -> str:
+    """Basic cleanup: fix whitespace, remove leading/trailing punctuation."""
+    s = re.sub(r"\s+", " ", s).strip()
+    s = s.lstrip(".,;:-–— \t")
+    if s and s[-1] not in ".!?":
+        s += "."
+    return s
+
+
+def summarize(transcript: str, keywords: List[str] | None = None) -> SummaryResult:
+    """
+    Produce a summary of the transcript using extractive TF-IDF ranking.
+
+    Parameters
+    ----------
+    transcript : Full Whisper transcript text.
+    keywords   : Optional list of user-supplied keywords for domain lookup.
+
+    Returns
+    -------
+    SummaryResult with video_summary, key_points, topic_category, domain_confidence.
+    """
+    if not transcript or len(transcript.strip()) < 50:
+        return SummaryResult(
+            video_summary="The transcript was too short to summarize.",
+            key_points=["Could not extract key points."],
+            topic_category="general",
+            domain_confidence=0.1,
+        )
+
+    # ── Domain classification ────────────────────────────────────────────────
+    domain = classify_domain(transcript, keywords)
+
+    # ── Sentence extraction & scoring ────────────────────────────────────────
+    sentences = _split_sentences(transcript)
+    if len(sentences) < 2:
+        # Very short transcript — return as-is
+        summary = _clean_sentence(transcript[:600])
+        return SummaryResult(
+            video_summary=summary,
+            key_points=[summary],
+            topic_category=domain.domain,
+            domain_confidence=domain.confidence,
+        )
+
+    scored = _score_sentences(sentences)
+
+    # ── Summary: top N sentences merged in original order ────────────────────
+    top_for_summary = set(s for _, s in scored[:_SUMMARY_SENTENCES])
+    # Preserve original sentence order in the summary paragraph
+    summary_sentences = [s for s in sentences if s in top_for_summary]
+    if not summary_sentences:
+        summary_sentences = [scored[0][1]]
+    video_summary = " ".join(_clean_sentence(s) for s in summary_sentences)
+
+    # ── Key points: top N unique sentences (cleaned) ─────────────────────────
+    seen: set = set()
+    key_points: List[str] = []
+    for _, sent in scored:
+        cleaned = _clean_sentence(sent)
+        # Deduplicate by first 40 chars
+        sig = cleaned[:40]
+        if sig not in seen:
+            seen.add(sig)
+            key_points.append(cleaned)
+        if len(key_points) >= _KEY_POINT_SENTENCES:
+            break
+
+    logger.info(
+        "Summary generated: %d chars | %d key points | domain=%s",
+        len(video_summary), len(key_points), domain.domain,
+    )
+
+    return SummaryResult(
+        video_summary=video_summary,
+        key_points=key_points,
+        topic_category=domain.domain,
+        domain_confidence=round(domain.confidence, 3),
+    )
