@@ -86,7 +86,7 @@ def transcribe(
     t0 = time.time()
 
     try:
-        options: dict = {"fp16": False}   # fp16=False avoids warnings on CPU
+        options: dict = {"fp16": False, "task": "translate"}   # fp16=False avoids warnings on CPU
         if language:
             options["language"] = language
 

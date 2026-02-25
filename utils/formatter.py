@@ -180,7 +180,7 @@ def format_output(
         source_label = item.get("source_label", "External Source")
         credibility = round(float(item.get("credibility_score", 0.0)), 3)
 
-        steps.append({
+        step_dict = {
             "step": idx,
             "title": _derive_title(item),
             "details": details,
@@ -188,6 +188,12 @@ def format_output(
             "source_label": source_label,
             "is_official": is_official,
             "credibility_score": credibility,
-        })
+        }
+        
+        if "transcription_summary" in item:
+            step_dict["transcription_summary"] = item["transcription_summary"]
+            step_dict["transcription_key_points"] = item.get("transcription_key_points", [])
+
+        steps.append(step_dict)
 
     return steps

@@ -123,6 +123,8 @@ class StepItem(BaseModel):
     source_label: str
     is_official: bool
     credibility_score: float
+    transcription_summary: Optional[str] = None
+    transcription_key_points: Optional[List[str]] = None
 
 
 class ConfidenceInfo(BaseModel):
@@ -264,13 +266,12 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
     deduped = deduplicate(scored, threshold=config.DEDUP_THRESHOLD)
     logger.info("After dedup: %d results", len(deduped))
 
-    # ── 9.5 Enrich Top YouTube Result with Transcription ─────────────────────
-    # Transcribe only the highest-ranked YouTube video to save API time
-    top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))]
-    if top_yt:
-        yt_target = top_yt[0]
+    # ── 9.5 Enrich Top YouTube Results with Transcription ─────────────────────
+    # Transcribe up to the top 3 YouTube videos to provide comprehensive info
+    top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
+    for yt_target in top_yt:
         vid_url = yt_target.get("url", "")
-        logger.info("Enriching Top YouTube Result with Whisper Transcription: %s", vid_url)
+        logger.info("Enriching YouTube Result with Whisper Transcription: %s", vid_url)
         try:
             from utils.downloader import download_audio, cleanup_audio
             from services.transcription_service import transcribe
@@ -286,9 +287,13 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                 )
                 if t_res and t_res.text:
                     sum_res = summarize(t_res.text, keywords)
-                    if sum_res.video_summary and len(sum_res.video_summary) > 20:
+                    if (sum_res.video_summary and 
+                        len(sum_res.video_summary) > 20 and 
+                        "too short to summarize" not in sum_res.video_summary):
                         # Append the transcribed summary instead of generic description
-                        yt_target["text"] = f"[Transcribed Audio] {sum_res.video_summary}"
+                        yt_target["text"] = "[Audio Transcribed]"
+                        yt_target["transcription_summary"] = sum_res.video_summary
+                        yt_target["transcription_key_points"] = sum_res.key_points
                         logger.info("Successfully transcribed search result: %d chars", len(sum_res.video_summary))
             except Exception as e:
                 logger.warning("Transcription enrichment failed (skipping): %s", e)
