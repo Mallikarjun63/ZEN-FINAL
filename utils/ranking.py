@@ -15,6 +15,8 @@ from typing import Any, Dict, List
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from intelligence.pagerank import compute_pagerank_scores
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,12 +72,40 @@ def rank_results(
         logger.warning("Cosine similarity failed (%s); returning unranked results.", exc)
         return results[:top_n]
 
+    # ── Calculate PageRank (Cross-Corroboration consensus) ───────────────────
+    # PageRank scores are inherently very small since they sum to 1.0. We normalize them 
+    # so the maximum score is 1.0 to make it comparable to Cosine Similarity [0,1].
+    try:
+        raw_pr_scores = compute_pagerank_scores([r.get("text", "") for r in results])
+        max_pr = max(raw_pr_scores) if raw_pr_scores else 1.0
+        if max_pr == 0:
+            max_pr = 1.0 # prevent div zero
+            
+        pr_scores = [score / max_pr for score in raw_pr_scores]
+    except Exception as exc:
+        logger.warning("PageRank calculation failed (%s); defaulting to 0.0.", exc)
+        pr_scores = [0.0] * len(results)
+
     # ── Attach scores, filter low-relevance, sort ────────────────────────────
     scored: List[Dict[str, Any]] = []
-    for result, score in zip(results, scores):
-        if score >= min_score:
-            enriched = dict(result)          # shallow copy to avoid mutation
-            enriched["_score"] = float(score)
+    
+    # We mix the local query relevance and the global consensus score.
+    # 0.4 weight on direct query match, 0.6 weight on cross-source corroboration consensus
+    RELEVANCE_WEIGHT = 0.4
+    CONSENSUS_WEIGHT = 0.6
+    
+    for i in range(len(results)):
+        rel_score = float(scores[i])
+        pr_score = float(pr_scores[i])
+        
+        # We only apply PageRank weighting if the result is nominally relevant to the query payload.
+        if rel_score >= min_score:
+            final_credibility = (rel_score * RELEVANCE_WEIGHT) + (pr_score * CONSENSUS_WEIGHT)
+            
+            enriched = dict(results[i])          # shallow copy to avoid mutation
+            enriched["_score"] = final_credibility
+            enriched["_query_relevance"] = round(rel_score, 4)
+            enriched["_pagerank_consensus"] = round(pr_score, 4)
             scored.append(enriched)
 
     scored.sort(key=lambda x: x["_score"], reverse=True)

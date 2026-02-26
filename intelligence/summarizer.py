@@ -26,8 +26,10 @@ from intelligence.domain_classifier import classify_domain
 logger = logging.getLogger(__name__)
 
 _MIN_SENTENCE_WORDS = 6      # sentences shorter than this are skipped
-_SUMMARY_SENTENCES = 3       # sentences merged into the summary paragraph
-_KEY_POINT_SENTENCES = 5     # sentences returned as individual bullet points
+_SUMMARY_SENTENCES = 5       # sentences merged into the summary paragraph (heavier)
+_KEY_POINT_SENTENCES = 6     # sentences returned as individual bullet points
+_SUMMARY_SENTENCES_GLOBAL = 8   # heavier global summary paragraph
+_KEY_POINT_SENTENCES_GLOBAL = 10 # more key points for crisp details
 
 
 @dataclass
@@ -169,6 +171,66 @@ def summarize(transcript: str, keywords: List[str] | None = None) -> SummaryResu
 
     return SummaryResult(
         video_summary=video_summary,
+        key_points=key_points,
+        topic_category=domain.domain,
+        domain_confidence=round(domain.confidence, 3),
+    )
+
+
+def summarize_global(texts: List[str], keywords: List[str] | None = None) -> SummaryResult:
+    """
+    Produce a large global summary combining text from all sources (videos, tweets, Reddit, web).
+    """
+    # Create the global corpus
+    full_transcript = " ".join([t for t in texts if t and len(t.strip()) > 20])
+    
+    if len(full_transcript) < 150:
+         return SummaryResult(
+            video_summary="Not enough detailed information was found to generate a global research summary.",
+            key_points=[],
+            topic_category="general",
+            domain_confidence=0.1,
+        )
+
+    # ── Domain classification ────────────────────────────────────────────────
+    domain = classify_domain(full_transcript, keywords)
+
+    # ── Sentence extraction & scoring ────────────────────────────────────────
+    sentences = _split_sentences(full_transcript)
+    if len(sentences) < 3:
+        summary = _clean_sentence(full_transcript[:800])
+        return SummaryResult(
+            video_summary=summary,
+            key_points=[summary],
+            topic_category=domain.domain,
+            domain_confidence=domain.confidence,
+        )
+
+    scored = _score_sentences(sentences)
+
+    # ── Summary: top N sentences merged in original order ────────────────────
+    top_for_summary = set(s for _, s in scored[:_SUMMARY_SENTENCES_GLOBAL])
+    summary_sentences = [s for s in sentences if s in top_for_summary]
+    if not summary_sentences:
+        summary_sentences = [scored[0][1]]
+    global_summary = " ".join(_clean_sentence(s) for s in summary_sentences)
+
+    # ── Key points: top N unique sentences ─────────────────────────
+    seen: set = set()
+    key_points: List[str] = []
+    for _, sent in scored:
+        cleaned = _clean_sentence(sent)
+        sig = cleaned[:40]
+        if sig not in seen:
+            seen.add(sig)
+            key_points.append(cleaned)
+        if len(key_points) >= _KEY_POINT_SENTENCES_GLOBAL:
+            break
+
+    logger.info("Global Summary generated: %d chars | %d bullets", len(global_summary), len(key_points))
+
+    return SummaryResult(
+        video_summary=global_summary,
         key_points=key_points,
         topic_category=domain.domain,
         domain_confidence=round(domain.confidence, 3),

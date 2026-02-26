@@ -518,6 +518,56 @@
       gap: 16px;
     }
 
+    /* ── Global Summary Box ──────────────────────────────────────────── */
+    .global-summary-box {
+      margin-top: 20px;
+      margin-bottom: 24px;
+      padding: 24px;
+      background: rgba(59, 130, 246, 0.08);
+      /* slight blue tint */
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      border-radius: 18px;
+      position: relative;
+      animation: slideUp 0.4s ease both;
+    }
+
+    .global-summary-box::before {
+      content: '🌍 Global Research Summary';
+      position: absolute;
+      top: -12px;
+      left: 20px;
+      background: var(--bg);
+      padding: 4px 14px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+
+    .global-summary-box p {
+      font-size: 15px;
+      color: #e2e8f0;
+      line-height: 1.7;
+      margin-bottom: 16px;
+      margin-top: 8px;
+    }
+
+    .global-summary-box ul {
+      padding-left: 20px;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.7;
+      margin-bottom: 4px;
+    }
+
+    .global-summary-box li {
+      margin-bottom: 6px;
+    }
+
     /* ── Step Card ───────────────────────────────────────────────────── */
     .step-card {
       background: var(--surface);
@@ -542,6 +592,46 @@
       border-left: 3px solid var(--community);
     }
 
+    /* ── AI Narrative Synthesis Box ──────────────────────────────────── */
+    .ai-narrative-box {
+      margin: 20px 0 20px 46px;
+      padding: 20px 24px;
+      background: linear-gradient(145deg, rgba(16, 185, 129, 0.04), rgba(5, 150, 105, 0.08));
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: 14px;
+      position: relative;
+    }
+
+    .ai-narrative-box::before {
+      content: '✨ AI Narrative Synthesis';
+      position: absolute;
+      top: -12px;
+      left: 20px;
+      background: var(--bg);
+      padding: 4px 14px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+
+    .ai-narrative-box p {
+      font-size: 14.5px;
+      color: #e2e8f0;
+      line-height: 1.7;
+      margin-bottom: 14px;
+      margin-top: 6px;
+    }
+
+    .ai-narrative-box strong {
+      color: #6ee7b7;
+      font-weight: 700;
+    }
+
     @keyframes slideUp {
       from {
         opacity: 0;
@@ -552,6 +642,44 @@
         opacity: 1;
         transform: translateY(0);
       }
+    }
+
+    /* ── Advanced Scoring Badges ───────────────────────────────────── */
+    .metric-badges {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      margin-bottom: 6px;
+    }
+
+    .metric-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .metric-relevance {
+      background: rgba(99, 102, 241, 0.1);
+      color: #818cf8;
+      border: 1px solid rgba(99, 102, 241, 0.2);
+    }
+
+    .metric-consensus {
+      background: rgba(245, 158, 11, 0.1);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.2);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.1);
+    }
+
+    .metric-consensus.high {
+      background: rgba(16, 185, 129, 0.1);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.3);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.2);
     }
 
     .card-top {
@@ -935,6 +1063,7 @@
         <h3>Research Results</h3>
         <span class="results-count" id="resultsCount">0 sources</span>
       </div>
+      <div id="globalSummaryContainer"></div>
       <div class="steps-list" id="stepsList"></div>
     </div>
 
@@ -1078,11 +1207,24 @@
       const steps = data.steps || [];
       const stepsEl = document.getElementById('stepsList');
       const resultsEl = document.getElementById('results');
+      const globalEl = document.getElementById('globalSummaryContainer');
 
       document.getElementById('resultsCount').textContent =
-        `${steps.length} source${steps.length !== 1 ? 's' : ''}`;
+        `${steps.length} Result${steps.length !== 1 ? 's' : ''} (PageRank Sorted)`;
 
       resultsEl.style.display = 'block';
+      globalEl.innerHTML = '';
+
+      if (data.global_summary) {
+        globalEl.innerHTML = `
+          <div class="global-summary-box">
+            <p>${escHtml(data.global_summary)}</p>
+            <ul>
+              ${(data.global_key_points || []).map(kp => `<li>${escHtml(kp)}</li>`).join('')}
+            </ul>
+          </div>
+        `;
+      }
 
       if (steps.length === 0) {
         stepsEl.innerHTML = `
@@ -1100,6 +1242,23 @@
         const credPct = Math.round((step.credibility_score || 0) * 100);
         const delay = i * 0.07;
 
+        let metricsHtml = '';
+        if (typeof step.query_relevance === 'number' || typeof step.pagerank_consensus === 'number') {
+          const relVal = step.query_relevance !== undefined ? Math.round(step.query_relevance * 100) : '--';
+          const prVal = step.pagerank_consensus !== undefined ? Math.round(step.pagerank_consensus * 100) : '--';
+
+          metricsHtml = `
+             <div class="metric-badges">
+               <div class="metric-badge metric-relevance" title="Exact match similarity to your query.">
+                 🎯 Match: ${relVal}%
+               </div>
+               <div class="metric-badge metric-consensus ${prVal > 50 ? 'high' : ''}" title="Cross-source corroboration consensus (LexRank).">
+                 ${prVal > 50 ? '✨' : '🕸️'} Consensus: ${prVal}%
+               </div>
+             </div>
+           `;
+        }
+
         return `
         <div class="step-card ${isOff ? 'official' : 'community'}" style="animation-delay:${delay}s">
           <div class="card-top">
@@ -1108,6 +1267,7 @@
             <span class="source-badge">${isOff ? '✓ Official' : '⚠ Community'}</span>
           </div>
           <div class="card-details">${escHtml(step.details || '')}</div>
+          ${metricsHtml}
           ${step.transcription_summary ? `
             <div class="transcription-box">
               <h4>Audio Transcription Summary</h4>

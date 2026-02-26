@@ -193,6 +193,12 @@ def format_output(
         if "transcription_summary" in item:
             step_dict["transcription_summary"] = item["transcription_summary"]
             step_dict["transcription_key_points"] = item.get("transcription_key_points", [])
+            
+        if "_query_relevance" in item:
+            step_dict["query_relevance"] = item["_query_relevance"]
+            
+        if "_pagerank_consensus" in item:
+            step_dict["pagerank_consensus"] = item["_pagerank_consensus"]
 
         steps.append(step_dict)
 

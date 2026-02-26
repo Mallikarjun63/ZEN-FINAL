@@ -21,25 +21,19 @@ logger = logging.getLogger(__name__)
 # ─── Signal-word maps ────────────────────────────────────────────────────────
 _YOUTUBE_SIGNALS = frozenset(
     {
-        "video", "videos", "watch", "tutorial", "tutorials", "youtube",
-        "how-to", "howto", "explain", "explained", "guide", "demonstration",
-        "demo", "lecture", "clip", "channel", "subscribe",
+        "video", "videos", "youtube", "channel", "playlist"
     }
 )
 
 _REDDIT_SIGNALS = frozenset(
     {
-        "reddit", "discussion", "community", "thread", "forum", "subreddit",
-        "post", "people", "opinion", "opinions", "experience", "experiences",
-        "ask", "advice", "suggest", "suggestion", "review", "reviews",
+        "reddit", "subreddit", "redditor"
     }
 )
 
 _TWITTER_SIGNALS = frozenset(
     {
-        "twitter", "tweet", "tweets", "trending", "news", "breaking",
-        "latest", "update", "updates", "announcement", "announcements",
-        "hashtag", "viral", "real-time", "realtime",
+        "twitter", "tweet", "tweets"
     }
 )
 

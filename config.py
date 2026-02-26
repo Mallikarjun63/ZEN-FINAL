@@ -29,6 +29,7 @@ REDDIT_CLIENT_ID: str        = _get("REDDIT_CLIENT_ID")
 REDDIT_CLIENT_SECRET: str    = _get("REDDIT_CLIENT_SECRET")
 REDDIT_USER_AGENT: str       = _get("REDDIT_USER_AGENT")
 TWITTER_BEARER_TOKEN: str    = _get("TWITTER_BEARER_TOKEN")
+GEMINI_API_KEY: str          = os.getenv("GEMINI_API_KEY", "").strip()
 
 # ── MongoDB ───────────────────────────────────────────────────────────────────
 MONGODB_URI: str = os.getenv("MONGODB_URI", "mongodb://localhost:27017")

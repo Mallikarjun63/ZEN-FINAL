@@ -123,6 +123,8 @@ class StepItem(BaseModel):
     source_label: str
     is_official: bool
     credibility_score: float
+    query_relevance: Optional[float] = None
+    pagerank_consensus: Optional[float] = None
     transcription_summary: Optional[str] = None
     transcription_key_points: Optional[List[str]] = None
 
@@ -142,6 +144,8 @@ class QueryResponse(BaseModel):
     total_results: int
     steps: List[StepItem]
     cached: bool
+    global_summary: Optional[str] = None
+    global_key_points: Optional[List[str]] = None
 
 
 # ── Service dispatcher ────────────────────────────────────────────────────────
@@ -151,7 +155,6 @@ _SERVICE_MAP = {
     "reddit":  fetch_reddit_results,
     "twitter": fetch_twitter_results,
 }
-
 
 async def _fetch_platform(
     platform: str,
@@ -167,8 +170,6 @@ async def _fetch_platform(
     except Exception as exc:  # noqa: BLE001
         logger.error("Fetch error [%s]: %s", platform, exc)
         return platform, []
-
-
 # ── Routes ─────────────────────────────────────────────────────────────────────
 
 @app.get("/", include_in_schema=False)
@@ -210,129 +211,163 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
     question = request.question.strip()
     logger.info("Zen Citizen query: %s", question)
 
-    # ── 1. Cache check ───────────────────────────────────────────────────────
-    if request.use_cache:
-        cached_payload = await get_cached(question)
-        if cached_payload:
-            cached_payload["cached"] = True
-            return QueryResponse(**cached_payload)
+    try:
+        # ── 1. Cache check ───────────────────────────────────────────────────────
+        if request.use_cache:
+            cached_payload = await get_cached(question)
+            if cached_payload:
+                cached_payload["cached"] = True
+                return QueryResponse(**cached_payload)
 
-    # ── 2. Keyword extraction ────────────────────────────────────────────────
-    keywords = extract_keywords(question)
-    if not keywords:
-        raise HTTPException(
-            status_code=422,
-            detail="Could not extract meaningful keywords. Please rephrase.",
-        )
-    logger.info("Keywords: %s", keywords)
+        # ── 2. Keyword extraction ────────────────────────────────────────────────
+        keywords = extract_keywords(question)
+        if not keywords:
+            raise HTTPException(
+                status_code=422,
+                detail="Could not extract meaningful keywords. Please rephrase.",
+            )
+        logger.info("Keywords: %s", keywords)
 
-    # ── 3. Domain classification ─────────────────────────────────────────────
-    domain_result = classify_domain(question, keywords)
-    logger.info("Domain: %s (conf=%.2f)", domain_result.domain, domain_result.confidence)
+        # ── 3. Domain classification ─────────────────────────────────────────────
+        domain_result = classify_domain(question, keywords)
+        logger.info("Domain: %s (conf=%.2f)", domain_result.domain, domain_result.confidence)
 
-    # ── 4. Platform routing ──────────────────────────────────────────────────
-    platforms = decide_platforms(question, keywords)
-    logger.info("Platforms: %s", platforms)
+        # ── 4. Platform routing ──────────────────────────────────────────────────
+        platforms = decide_platforms(question, keywords)
+        logger.info("Platforms: %s", platforms)
 
-    # ── 5. Concurrent fetch ──────────────────────────────────────────────────
-    fetch_tasks = [_fetch_platform(p, keywords) for p in platforms]
-    fetched: List[tuple[str, List[Dict[str, Any]]]] = await asyncio.gather(*fetch_tasks)
+        # ── 5. Concurrent fetch ──────────────────────────────────────────────────
+        fetch_tasks = [_fetch_platform(p, keywords) for p in platforms]
+        fetched: List[tuple[str, List[Dict[str, Any]]]] = await asyncio.gather(*fetch_tasks)
 
-    # ── 6. Source weighting & 7. TF-IDF ranking ─────────────────────────────
-    all_results: List[Dict[str, Any]] = []
+        # ── 6. Source weighting & 7. TF-IDF ranking ─────────────────────────────
+        all_results: List[Dict[str, Any]] = []
 
-    for platform_name, raw in fetched:
-        if not raw:
-            continue
-        # Annotate source authority before ranking
-        weighted = annotate_results(raw)
-
-        ranked = rank_results(
-            query=question,
-            results=weighted,
-            top_n=config.RANKING_TOP_N,
-            min_score=config.RANKING_MIN_SCORE,
-        )
-        all_results.extend(ranked)
-        logger.info("%s: %d → ranked %d", platform_name, len(raw), len(ranked))
-
-    if not all_results:
-        logger.warning("No results from any platform for: %s", question)
-
-    # ── 8. Credibility scoring ────────────────────────────────────────────────
-    scored = annotate_credibility(all_results)
-
-    # ── 9. Deduplication ─────────────────────────────────────────────────────
-    deduped = deduplicate(scored, threshold=config.DEDUP_THRESHOLD)
-    logger.info("After dedup: %d results", len(deduped))
-
-    # ── 9.5 Enrich Top YouTube Results with Transcription ─────────────────────
-    # Transcribe up to the top 3 YouTube videos to provide comprehensive info
-    top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
-    for yt_target in top_yt:
-        vid_url = yt_target.get("url", "")
-        logger.info("Enriching YouTube Result with Whisper Transcription: %s", vid_url)
-        try:
-            from utils.downloader import download_audio, cleanup_audio
-            from services.transcription_service import transcribe
-            from intelligence.summarizer import summarize
-
-            audio_path = None
+        for platform_name, raw in fetched:
+            if not raw:
+                continue
             try:
-                audio_path = await asyncio.get_event_loop().run_in_executor(
-                    None, lambda: download_audio(vid_url, out_dir=config.VIDEO_AUDIO_TMP_DIR)
+                # Annotate source authority before ranking
+                weighted = annotate_results(raw)
+
+                ranked = rank_results(
+                    query=question,
+                    results=weighted,
+                    top_n=config.RANKING_TOP_N,
+                    min_score=config.RANKING_MIN_SCORE,
                 )
-                t_res = await asyncio.get_event_loop().run_in_executor(
-                    None, lambda: transcribe(audio_path, model_size=config.WHISPER_MODEL_SIZE)
-                )
-                if t_res and t_res.text:
-                    sum_res = summarize(t_res.text, keywords)
-                    if (sum_res.video_summary and 
-                        len(sum_res.video_summary) > 20 and 
-                        "too short to summarize" not in sum_res.video_summary):
-                        # Append the transcribed summary instead of generic description
-                        yt_target["text"] = "[Audio Transcribed]"
-                        yt_target["transcription_summary"] = sum_res.video_summary
-                        yt_target["transcription_key_points"] = sum_res.key_points
-                        logger.info("Successfully transcribed search result: %d chars", len(sum_res.video_summary))
+                all_results.extend(ranked)
+                logger.info("%s: %d → ranked %d", platform_name, len(raw), len(ranked))
             except Exception as e:
-                logger.warning("Transcription enrichment failed (skipping): %s", e)
-            finally:
-                if audio_path:
-                    cleanup_audio(audio_path)
-        except ImportError:
-            logger.info("Whisper/yt-dlp not available for transcription enrichment")
+                logger.error("Error processing and ranking results for platform %s: %s", platform_name, e)
 
-    # ── 10. Format (government step-by-step) ─────────────────────────────────
-    steps_raw = format_output(deduped)
+        if not all_results:
+            logger.warning("No results from any platform for: %s", question)
 
-    # ── 11. Confidence calculation ────────────────────────────────────────────
-    conf = calculate_confidence(
-        results=deduped,
-        domain_confidence=domain_result.confidence,
-    )
+        # ── 8. Credibility scoring ────────────────────────────────────────────────
+        scored = annotate_credibility(all_results)
 
-    # ── Build response dict ───────────────────────────────────────────────────
-    response_dict: Dict[str, Any] = {
-        "domain": domain_result.domain,
-        "domain_confidence": round(domain_result.confidence, 3),
-        "confidence": {
-            "score": conf.score,
-            "label": conf.label,
-            "reason": conf.reason,
-        },
-        "keywords": keywords,
-        "platforms_queried": platforms,
-        "total_results": len(steps_raw),
-        "steps": steps_raw,
-        "cached": False,
-    }
+        # ── 9. Deduplication ─────────────────────────────────────────────────────
+        deduped = deduplicate(scored, threshold=config.DEDUP_THRESHOLD)
+        logger.info("After dedup: %d results", len(deduped))
 
-    # ── 12. Cache store (non-blocking) ────────────────────────────────────────
-    if request.use_cache:
-        asyncio.create_task(set_cache(question, response_dict))
+        # ── 9.5 Enrich Top YouTube Results with Transcription ─────────────────────
+        # Transcribe up to the top 3 YouTube videos to provide comprehensive info
+        top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
+        for yt_target in top_yt:
+            vid_url = yt_target.get("url", "")
+            logger.info("Enriching YouTube Result with Whisper Transcription: %s", vid_url)
+            try:
+                from utils.downloader import download_audio, cleanup_audio
+                from services.transcription_service import transcribe
+                from intelligence.summarizer import summarize
 
-    return QueryResponse(**response_dict)
+                audio_path = None
+                try:
+                    audio_path = await asyncio.get_event_loop().run_in_executor(
+                        None, lambda: download_audio(vid_url, out_dir=config.VIDEO_AUDIO_TMP_DIR)
+                    )
+                    t_res = await asyncio.get_event_loop().run_in_executor(
+                        None, lambda: transcribe(audio_path, model_size=config.WHISPER_MODEL_SIZE)
+                    )
+                    if t_res and t_res.text:
+                        sum_res = summarize(t_res.text, keywords)
+                        if (sum_res.video_summary and 
+                            len(sum_res.video_summary) > 20 and 
+                            "too short to summarize" not in sum_res.video_summary):
+                            # Append the transcribed summary instead of generic description
+                            yt_target["text"] = "[Audio Transcribed]"
+                            yt_target["transcription_summary"] = sum_res.video_summary
+                            yt_target["transcription_key_points"] = sum_res.key_points
+                            logger.info("Successfully transcribed search result: %d chars", len(sum_res.video_summary))
+                except Exception as e:
+                    logger.warning("Transcription enrichment failed (skipping): %s", e)
+                finally:
+                    if audio_path:
+                        cleanup_audio(audio_path)
+            except ImportError:
+                logger.info("Whisper/yt-dlp not available for transcription enrichment")
+
+        # ── 10. Format (government step-by-step) ─────────────────────────────────
+        steps_raw = format_output(deduped)
+
+        # ── 11. Confidence calculation ────────────────────────────────────────────
+        conf = calculate_confidence(
+            results=deduped,
+            domain_confidence=domain_result.confidence,
+        )
+
+        # ── 10.5 Global Aggregation Summary ───────────────────────────────────────
+        global_summary_text = None
+        global_key_points = None
+        try:
+            from intelligence.summarizer import summarize_global
+            all_texts = []
+            for r in deduped:
+                if "transcription_summary" in r:
+                    all_texts.append(r["transcription_summary"])
+                elif r.get("text"):
+                    all_texts.append(r["text"])
+                
+            if all_texts:
+                global_sum_res = summarize_global(all_texts, keywords)
+                if global_sum_res and "too short" not in global_sum_res.video_summary.lower() and "not enough detailed" not in global_sum_res.video_summary.lower():
+                    global_summary_text = global_sum_res.video_summary
+                    global_key_points = global_sum_res.key_points
+        except Exception as e:
+            logger.warning("Global summarization failed: %s", e)
+
+        # ── Build response dict ───────────────────────────────────────────────────
+        response_dict: Dict[str, Any] = {
+            "domain": domain_result.domain,
+            "domain_confidence": round(domain_result.confidence, 3),
+            "confidence": {
+                "score": conf.score,
+                "label": conf.label,
+                "reason": conf.reason,
+            },
+            "keywords": keywords,
+            "platforms_queried": platforms,
+            "total_results": len(steps_raw),
+            "steps": steps_raw,
+            "global_summary": global_summary_text,
+            "global_key_points": global_key_points,
+            "cached": False,
+        }
+
+        # ── 12. Cache store (non-blocking) ────────────────────────────────────────
+        if request.use_cache:
+            asyncio.create_task(set_cache(question, response_dict))
+
+        return QueryResponse(**response_dict)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Unexpected error in /query endpoint: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while processing your query.",
+        )
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -381,6 +416,7 @@ class VideoAnalysisResponse(BaseModel):
     key_points: List[str]
     topic_category: str
     top_relevant_comments: List[RankedCommentOut]
+    ai_narrative: Optional[str] = None
     confidence_score: float
     transcript_language: str
     cached: bool
@@ -480,111 +516,140 @@ async def analyze_video(request: VideoRequest) -> VideoAnalysisResponse:
             detail="Provide either 'url' or 'query'.",
         )
 
-    # ── 1. Resolve video ──────────────────────────────────────────────────────
-    video_id, video_title, video_url = await _resolve_video(request.url, request.query)
-    logger.info("Analyzing video: id=%s title=%s", video_id, video_title)
-
-    # ── 2. Cache check ────────────────────────────────────────────────────────
-    cache_key = f"video:{video_id}"
-    if request.use_cache:
-        cached = await get_cached(cache_key)
-        if cached:
-            cached["cached"] = True
-            return VideoAnalysisResponse(**cached)
-
-    # ── Load video pipeline lazily ─────────────────────────────────────────────
     try:
-        (download_audio, cleanup_audio, DownloadError,
-         transcribe, fetch_comments, summarize, rank_comments) = _import_video_deps()
-    except ImportError as exc:
+        # ── 1. Resolve video ──────────────────────────────────────────────────────
+        video_id, video_title, video_url = await _resolve_video(request.url, request.query)
+        logger.info("Analyzing video: id=%s title=%s", video_id, video_title)
+
+        # ── 2. Cache check ────────────────────────────────────────────────────────
+        cache_key = f"video:{video_id}"
+        if request.use_cache:
+            cached = await get_cached(cache_key)
+            if cached:
+                cached["cached"] = True
+                return VideoAnalysisResponse(**cached)
+
+        # ── Load video pipeline lazily ─────────────────────────────────────────────
+        try:
+            (download_audio, cleanup_audio, DownloadError,
+             transcribe, fetch_comments, summarize, rank_comments) = _import_video_deps()
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Video pipeline dependencies not installed: {exc}. Run: pip3 install yt-dlp openai-whisper",
+            ) from exc
+
+        # ── 3. Fetch comments (parallel with download) ────────────────────────────
+        comments_task = asyncio.create_task(
+            fetch_comments(video_id, max_results=config.MAX_COMMENTS_FETCH)
+        )
+
+        # ── 4. Download audio ─────────────────────────────────────────────────────
+        audio_path: Optional[str] = None
+        transcript_text = ""
+        transcript_language = "unknown"
+
+        try:
+            logger.info("Downloading audio for video_id=%s", video_id)
+            audio_path = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: download_audio(video_url, out_dir=config.VIDEO_AUDIO_TMP_DIR),
+            )
+
+            # ── 5. Transcribe ─────────────────────────────────────────────────────
+            logger.info("Transcribing audio: %s", audio_path)
+            transcript_result = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: transcribe(audio_path, model_size=config.WHISPER_MODEL_SIZE),
+            )
+            transcript_text = transcript_result.text
+            transcript_language = transcript_result.language
+            logger.info("Transcript: %d chars, lang=%s", len(transcript_text), transcript_language)
+
+        except DownloadError as exc:
+            logger.warning("Audio download failed: %s — proceeding without transcript", exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Transcription error: %s", exc)
+        finally:
+            if audio_path:
+                cleanup_audio(audio_path)
+
+        # ── 6. Summarize transcript ───────────────────────────────────────────────
+        keywords = extract_keywords(video_title + " " + transcript_text[:200])
+        summary_result = summarize(transcript_text or video_title, keywords)
+
+        # ── 7. Rank comments ──────────────────────────────────────────────────────
+        comments = await comments_task
+        ranked_comments = rank_comments(
+            transcript=transcript_text or video_title,
+            comments=comments,
+            top_n=config.COMMENT_TOP_N,
+        )
+
+        # ── 8. Confidence score ───────────────────────────────────────────────────
+        has_transcript = bool(transcript_text)
+        has_comments = bool(ranked_comments)
+        raw_conf = (
+            (0.5 if has_transcript else 0.1)
+            + (0.3 if has_comments else 0.0)
+            + (summary_result.domain_confidence * 0.2)
+        )
+        confidence_score = round(min(raw_conf, 1.0), 3)
+
+        # ── 7.5 Generate AI Narrative (Gemini) ────────────────────────────────────
+        ai_narrative = None
+        if has_transcript:
+            try:
+                from services.llm_service import generate_video_narrative
+                
+                # Format comments for LLM (max 10)
+                llm_comments = [
+                    {"author": rc.author, "comment": rc.comment} 
+                    for rc in ranked_comments[:10]
+                ]
+                
+                ai_narrative = generate_video_narrative(
+                    transcript_text=transcript_text,
+                    top_comments=llm_comments
+                )
+            except Exception as exc:
+                logger.warning("Generative AI Narrative failed: %s", exc)
+
+        # ── Build response ────────────────────────────────────────────────────────
+        response_dict: Dict[str, Any] = {
+            "video_id": video_id,
+            "video_title": video_title,
+            "video_url": video_url,
+            "video_summary": summary_result.video_summary,
+            "key_points": summary_result.key_points,
+            "topic_category": summary_result.topic_category,
+            "top_relevant_comments": [
+                {
+                    "comment": rc.comment,
+                    "author": rc.author,
+                    "relevance_score": rc.relevance_score,
+                }
+                for rc in ranked_comments
+            ],
+            "ai_narrative": ai_narrative,
+            "confidence_score": confidence_score,
+            "transcript_language": transcript_language,
+            "cached": False,
+        }
+
+        # ── 9. Cache store (non-blocking) ─────────────────────────────────────────
+        if request.use_cache:
+            asyncio.create_task(set_cache(cache_key, response_dict))
+
+        return VideoAnalysisResponse(**response_dict)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Unexpected error in /analyze-video endpoint: %s", e, exc_info=True)
         raise HTTPException(
-            status_code=503,
-            detail=f"Video pipeline dependencies not installed: {exc}. Run: pip3 install yt-dlp openai-whisper",
-        ) from exc
-
-    # ── 3. Fetch comments (parallel with download) ────────────────────────────
-    comments_task = asyncio.create_task(
-        fetch_comments(video_id, max_results=config.MAX_COMMENTS_FETCH)
-    )
-
-    # ── 4. Download audio ─────────────────────────────────────────────────────
-    audio_path: Optional[str] = None
-    transcript_text = ""
-    transcript_language = "unknown"
-
-    try:
-        logger.info("Downloading audio for video_id=%s", video_id)
-        audio_path = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: download_audio(video_url, out_dir=config.VIDEO_AUDIO_TMP_DIR),
+            status_code=500,
+            detail="An unexpected error occurred while processing the video.",
         )
-
-        # ── 5. Transcribe ─────────────────────────────────────────────────────
-        logger.info("Transcribing audio: %s", audio_path)
-        transcript_result = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: transcribe(audio_path, model_size=config.WHISPER_MODEL_SIZE),
-        )
-        transcript_text = transcript_result.text
-        transcript_language = transcript_result.language
-        logger.info("Transcript: %d chars, lang=%s", len(transcript_text), transcript_language)
-
-    except DownloadError as exc:
-        logger.warning("Audio download failed: %s — proceeding without transcript", exc)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Transcription error: %s", exc)
-    finally:
-        if audio_path:
-            cleanup_audio(audio_path)
-
-    # ── 6. Summarize transcript ───────────────────────────────────────────────
-    keywords = extract_keywords(video_title + " " + transcript_text[:200])
-    summary_result = summarize(transcript_text or video_title, keywords)
-
-    # ── 7. Rank comments ──────────────────────────────────────────────────────
-    comments = await comments_task
-    ranked_comments = rank_comments(
-        transcript=transcript_text or video_title,
-        comments=comments,
-        top_n=config.COMMENT_TOP_N,
-    )
-
-    # ── 8. Confidence score ───────────────────────────────────────────────────
-    has_transcript = bool(transcript_text)
-    has_comments = bool(ranked_comments)
-    raw_conf = (
-        (0.5 if has_transcript else 0.1)
-        + (0.3 if has_comments else 0.0)
-        + (summary_result.domain_confidence * 0.2)
-    )
-    confidence_score = round(min(raw_conf, 1.0), 3)
-
-    # ── Build response ────────────────────────────────────────────────────────
-    response_dict: Dict[str, Any] = {
-        "video_id": video_id,
-        "video_title": video_title,
-        "video_url": video_url,
-        "video_summary": summary_result.video_summary,
-        "key_points": summary_result.key_points,
-        "topic_category": summary_result.topic_category,
-        "top_relevant_comments": [
-            {
-                "comment": rc.comment,
-                "author": rc.author,
-                "relevance_score": rc.relevance_score,
-            }
-            for rc in ranked_comments
-        ],
-        "confidence_score": confidence_score,
-        "transcript_language": transcript_language,
-        "cached": False,
-    }
-
-    # ── 9. Cache store (non-blocking) ─────────────────────────────────────────
-    if request.use_cache:
-        asyncio.create_task(set_cache(cache_key, response_dict))
-
-    return VideoAnalysisResponse(**response_dict)
 
 
 # ── Lifecycle events ──────────────────────────────────────────────────────────
