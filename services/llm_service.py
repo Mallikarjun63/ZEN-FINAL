@@ -12,72 +12,135 @@ import config
 
 logger = logging.getLogger(__name__)
 
+
+def _get_gemini_client():
+    """Initialise and return a Gemini client, or None if unavailable."""
+    if not config.GEMINI_API_KEY:
+        logger.warning("GEMINI_API_KEY not set — skipping Gemini call.")
+        return None
+    try:
+        from google import genai
+        return genai.Client(api_key=config.GEMINI_API_KEY)
+    except ImportError:
+        logger.error("google-genai SDK not installed. Run: pip install google-genai")
+        return None
+    except Exception as e:
+        logger.error("Failed to initialise Gemini client: %s", e)
+        return None
+
+
+def generate_video_summary(
+    text: str,
+    question: Optional[str] = None,
+    language: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Ask Gemini to produce a crisp, plain-language summary of a YouTube
+    video so the user understands what is in it without watching.
+
+    Parameters
+    ----------
+    text     : Full transcript or description of the video.
+    question : The original user question (used to focus the summary).
+    language : Detected language of the video (e.g. 'hi', 'en', 'ta').
+
+    Returns
+    -------
+    A short, human-readable summary string, or None on failure.
+    """
+    client = _get_gemini_client()
+    if not client or not text or len(text.strip()) < 30:
+        return None
+
+    lang_note = (
+        f"Note: the video is in **{language}** language."
+        if language and language not in ("unknown", "en", "")
+        else ""
+    )
+    q_context = (
+        f"\nThe user's question is: **{question}**\n"
+        "Focus your summary on what the video says that is relevant to this question."
+        if question else ""
+    )
+
+    prompt = (
+        "You are a helpful assistant summarizing YouTube video content for a civic information platform.\n\n"
+        f"{lang_note}\n\n"
+        "Here is the video content (transcript or description):\n"
+        "<content>\n"
+        f"{text[:20000]}\n"
+        "</content>\n"
+        f"{q_context}\n\n"
+        "Write a concise summary (3-5 sentences) that tells the user exactly what this video covers "
+        "and what they will learn from it. Be specific — mention key steps, facts, or procedures. "
+        "Write in plain English. Do NOT use bullet points; write flowing prose. "
+        "Do NOT start with 'This video'. Get straight to the point."
+    )
+
+    try:
+        logger.info("Calling Gemini to summarize video content (%d chars)...", len(text))
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        if response and response.text:
+            summary = response.text.strip()
+            logger.info("Gemini video summary generated: %d chars.", len(summary))
+            return summary
+        logger.warning("Gemini returned empty response for video summary.")
+        return None
+    except Exception as e:
+        logger.error("Gemini generate_video_summary failed: %s", e)
+        return None
+
+
 def generate_video_narrative(
     transcript_text: str,
-    top_comments: List[Dict[str, Any]]
+    top_comments: List[Dict[str, Any]],
 ) -> Optional[str]:
     """
     Sends the transcript and top comments to Gemini to generate
     a highly readable 3-part narrative synthesis.
     """
-    if not config.GEMINI_API_KEY:
-        logger.warning("GEMINI_API_KEY is not set. Skipping AI Narrative generation.")
+    client = _get_gemini_client()
+    if not client:
         return None
 
-    try:
-        from google import genai
-        client = genai.Client(api_key=config.GEMINI_API_KEY)
-    except ImportError:
-        logger.error("google-genai SDK is not installed. Run: pip3 install google-genai")
-        return None
-    except Exception as e:
-        logger.error("Failed to initialize Gemini Client: %s", e)
-        return None
-
-    # Format comments for the prompt
-    comments_str = "\n".join([f"- {c['author']}: {c['comment']}" for c in top_comments])
+    comments_str = "\n".join(
+        [f"- {c['author']}: {c['comment']}" for c in top_comments]
+    )
     if not comments_str:
         comments_str = "No relevant comments found."
 
-    prompt = f"""
-    You are an expert civic researcher analyzing a YouTube video.
-    Below is the raw audio transcript of the video, followed by the top relevant public comments.
-
-    <transcript>
-    {transcript_text[:25000]}
-    </transcript>
-
-    <top_comments>
-    {comments_str}
-    </top_comments>
-
-    Your task is to write a highly cohesive, beautifully formatted, and EXTREMELY CRISP summary.
-    The user wants this summary to be punchy, densely informative, and zero-fluff. 
-    Do NOT use bullet points (our UI expects paragraphs). Write 3 very short, dense paragraphs.
-
-    STRUCTURE:
-    Paragraph 1: 🎙️ Core Facts. What the video explains. Max 2-3 crisp sentences.
-    Paragraph 2: ⚠️ Warnings & Nuances. Any gotchas or conditions mentioned. Max 1-2 crisp sentences.
-    Paragraph 3: 💬 Public Sentiment. What the community thinks. Max 1-2 crisp sentences.
-
-    Formatting rules:
-    - Use Markdown **bolding** for key terms, but no other markdown styling.
-    - Be extremely brief. Every word must count. Get straight to the point.
-    - Do not use phrases like "The transcript says..."
-    """
+    prompt = (
+        "You are an expert civic researcher analyzing a YouTube video.\n"
+        "Below is the raw audio transcript of the video, followed by the top relevant public comments.\n\n"
+        f"<transcript>\n{transcript_text[:25000]}\n</transcript>\n\n"
+        f"<top_comments>\n{comments_str}\n</top_comments>\n\n"
+        "Your task is to write a highly cohesive, beautifully formatted, and EXTREMELY CRISP summary.\n"
+        "The user wants this summary to be punchy, densely informative, and zero-fluff.\n"
+        "Do NOT use bullet points (our UI expects paragraphs). Write 3 very short, dense paragraphs.\n\n"
+        "STRUCTURE:\n"
+        "Paragraph 1: Core Facts. What the video explains. Max 2-3 crisp sentences.\n"
+        "Paragraph 2: Warnings & Nuances. Any gotchas or conditions mentioned. Max 1-2 crisp sentences.\n"
+        "Paragraph 3: Public Sentiment. What the community thinks. Max 1-2 crisp sentences.\n\n"
+        "Formatting rules:\n"
+        "- Use Markdown **bolding** for key terms, but no other markdown styling.\n"
+        "- Be extremely brief. Every word must count. Get straight to the point.\n"
+        "- Do not use phrases like 'The transcript says...'\n"
+    )
 
     try:
         logger.info("Calling Gemini 2.5 Flash to generate video narrative...")
         response = client.models.generate_content(
-            model='gemini-2.5-flash',
+            model="gemini-2.5-flash",
             contents=prompt,
         )
         if response and response.text:
             logger.info("Successfully generated AI Narrative (%d chars).", len(response.text))
             return response.text.strip()
-        else:
-            logger.warning("Gemini returned an empty response.")
-            return None
+        logger.warning("Gemini returned an empty response.")
+        return None
     except Exception as e:
         logger.error("Gemini API call failed: %s", e)
         return None

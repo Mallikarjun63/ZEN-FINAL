@@ -35,7 +35,7 @@ _OFFICIAL_DOMAINS: List[str] = [
     "ugc.ac.in",
     # YouTube official channels (identified by channel in URL)
     "youtube.com/user/cbseindia",
-    "youtube.com/c/IncometaxIndia",
+    "youtube.com/c/incometaxindia",
     "youtube.com/c/mygovindia",
 ]
 

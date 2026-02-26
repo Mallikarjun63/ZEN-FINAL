@@ -115,6 +115,11 @@ class QueryRequest(BaseModel):
     )
 
 
+class RankedCommentOut(BaseModel):
+    comment: str
+    author: str
+    relevance_score: float
+
 class StepItem(BaseModel):
     step: int
     title: str
@@ -127,6 +132,9 @@ class StepItem(BaseModel):
     pagerank_consensus: Optional[float] = None
     transcription_summary: Optional[str] = None
     transcription_key_points: Optional[List[str]] = None
+    transcript_language: Optional[str] = None   # Whisper-detected language code e.g. 'en', 'hi'
+    language_label: Optional[str] = None        # Human-readable: 'English', 'Hindi', etc.
+    top_comments: Optional[List[RankedCommentOut]] = None
 
 
 class ConfidenceInfo(BaseModel):
@@ -147,6 +155,17 @@ class QueryResponse(BaseModel):
     global_summary: Optional[str] = None
     global_key_points: Optional[List[str]] = None
 
+
+# ── Language code → human name map (Whisper ISO codes) ───────────────────────
+_LANG_CODES: Dict[str, str] = {
+    "en": "English", "hi": "Hindi", "ta": "Tamil", "te": "Telugu",
+    "kn": "Kannada", "ml": "Malayalam", "mr": "Marathi", "gu": "Gujarati",
+    "bn": "Bengali", "pa": "Punjabi", "ur": "Urdu", "or": "Odia",
+    "as": "Assamese", "sa": "Sanskrit", "ne": "Nepali", "si": "Sinhala",
+    "zh": "Chinese", "ar": "Arabic", "fr": "French", "de": "German",
+    "es": "Spanish", "ja": "Japanese", "ko": "Korean", "pt": "Portuguese",
+    "ru": "Russian", "it": "Italian", "tr": "Turkish", "id": "Indonesian",
+}
 
 # ── Service dispatcher ────────────────────────────────────────────────────────
 
@@ -271,12 +290,15 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
         deduped = deduplicate(scored, threshold=config.DEDUP_THRESHOLD)
         logger.info("After dedup: %d results", len(deduped))
 
-        # ── 9.5 Enrich Top YouTube Results with Transcription ─────────────────────
-        # Transcribe up to the top 3 YouTube videos to provide comprehensive info
+        # ── 9.5 Enrich Top YouTube Results with Transcription + Comments ──────────
+        # Transcribe up to the top 3 YouTube videos and always fetch their comments
         top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
         for yt_target in top_yt:
             vid_url = yt_target.get("url", "")
-            logger.info("Enriching YouTube Result with Whisper Transcription: %s", vid_url)
+            raw_vid_id = vid_url.split("v=")[-1].split("&")[0] if "v=" in vid_url else ""
+
+            # ── A. Transcription (optional — skipped if Whisper not installed) ──
+            logger.info("Enriching YouTube Result: %s", vid_url)
             try:
                 from utils.downloader import download_audio, cleanup_audio
                 from services.transcription_service import transcribe
@@ -291,15 +313,36 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                         None, lambda: transcribe(audio_path, model_size=config.WHISPER_MODEL_SIZE)
                     )
                     if t_res and t_res.text:
-                        sum_res = summarize(t_res.text, keywords)
-                        if (sum_res.video_summary and 
-                            len(sum_res.video_summary) > 20 and 
-                            "too short to summarize" not in sum_res.video_summary):
-                            # Append the transcribed summary instead of generic description
+                        # Try Gemini-powered summary first, fall back to TF-IDF
+                        lang_code = t_res.language or "unknown"
+                        lang_name = _LANG_CODES.get(lang_code, lang_code)
+                        gemini_summary = None
+                        try:
+                            from services.llm_service import generate_video_summary
+                            gemini_summary = generate_video_summary(
+                                text=t_res.text,
+                                question=question,
+                                language=lang_name,
+                            )
+                        except Exception as ge:
+                            logger.warning("Gemini summarizer failed, falling back to TF-IDF: %s", ge)
+
+                        if gemini_summary:
                             yt_target["text"] = "[Audio Transcribed]"
-                            yt_target["transcription_summary"] = sum_res.video_summary
-                            yt_target["transcription_key_points"] = sum_res.key_points
-                            logger.info("Successfully transcribed search result: %d chars", len(sum_res.video_summary))
+                            yt_target["transcription_summary"] = gemini_summary
+                            yt_target["transcription_key_points"] = []  # Gemini gives prose, not bullets
+                        else:
+                            sum_res = summarize(t_res.text, keywords, question=question)
+                            if (sum_res.video_summary and
+                                len(sum_res.video_summary) > 20 and
+                                "too short to summarize" not in sum_res.video_summary):
+                                yt_target["text"] = "[Audio Transcribed]"
+                                yt_target["transcription_summary"] = sum_res.video_summary
+                                yt_target["transcription_key_points"] = sum_res.key_points
+
+                        yt_target["transcript_language"] = lang_code
+                        yt_target["language_label"] = lang_name
+                        logger.info("Transcription done: lang=%s", lang_code)
                 except Exception as e:
                     logger.warning("Transcription enrichment failed (skipping): %s", e)
                 finally:
@@ -307,6 +350,27 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                         cleanup_audio(audio_path)
             except ImportError:
                 logger.info("Whisper/yt-dlp not available for transcription enrichment")
+
+            # ── B. Comments — always fetch, independent of transcription ─────────
+            if raw_vid_id:
+                try:
+                    from services.comment_service import fetch_comments
+                    from intelligence.ranking import rank_comments
+
+                    comments = await fetch_comments(raw_vid_id, max_results=config.COMMENT_TOP_N * 4)
+                    # Use transcription summary as ranking reference if available, else title
+                    reference_text = yt_target.get("transcription_summary") or yt_target.get("title", "")
+                    rcs = rank_comments(reference_text, comments, top_n=config.COMMENT_TOP_N)
+                    if rcs:
+                        yt_target["top_comments"] = [
+                            {"comment": rc.comment, "author": rc.author, "relevance_score": rc.relevance_score}
+                            for rc in rcs
+                        ]
+                        logger.info("Fetched %d ranked comments for video %s", len(rcs), raw_vid_id)
+                    else:
+                        logger.info("No relevant comments found for video %s", raw_vid_id)
+                except Exception as e:
+                    logger.warning("Comment fetch failed for %s (skipping): %s", raw_vid_id, e)
 
         # ── 10. Format (government step-by-step) ─────────────────────────────────
         steps_raw = format_output(deduped)
@@ -330,7 +394,7 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                     all_texts.append(r["text"])
                 
             if all_texts:
-                global_sum_res = summarize_global(all_texts, keywords)
+                global_sum_res = summarize_global(all_texts, keywords, question=question)
                 if global_sum_res and "too short" not in global_sum_res.video_summary.lower() and "not enough detailed" not in global_sum_res.video_summary.lower():
                     global_summary_text = global_sum_res.video_summary
                     global_key_points = global_sum_res.key_points
@@ -400,12 +464,6 @@ class VideoRequest(BaseModel):
         description="Search query — system picks the most relevant video.",
     )
     use_cache: bool = Field(default=True)
-
-
-class RankedCommentOut(BaseModel):
-    comment: str
-    author: str
-    relevance_score: float
 
 
 class VideoAnalysisResponse(BaseModel):

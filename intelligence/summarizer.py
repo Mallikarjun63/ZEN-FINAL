@@ -60,9 +60,12 @@ def _split_sentences(text: str) -> List[str]:
 
 def _score_sentences(
     sentences: List[str],
+    question: str | None = None,
 ) -> List[Tuple[float, str]]:
     """
-    Score each sentence by its TF-IDF cosine similarity to the full transcript.
+    Score each sentence by TF-IDF cosine similarity to the full transcript.
+    When a question is provided, blends transcript-similarity (60%) with
+    query-relevance (40%) so the summary answers what the user asked.
     Returns list of (score, sentence) sorted descending.
     """
     if not sentences:
@@ -83,11 +86,19 @@ def _score_sentences(
         # Cosine similarity of each sentence to the full transcript vector
         sentence_vecs = tfidf_matrix[:-1]
         full_vec = tfidf_matrix[-1]
+        transcript_scores = cosine_similarity(sentence_vecs, full_vec).flatten()
 
-        scores = cosine_similarity(sentence_vecs, full_vec).flatten()
+        if question and len(question.strip()) > 3:
+            # Score each sentence against the question vector
+            q_vec = vectorizer.transform([question])
+            query_scores = cosine_similarity(sentence_vecs, q_vec).flatten()
+            # Blend: 60% transcript-centrality + 40% query relevance
+            blended = 0.6 * transcript_scores + 0.4 * query_scores
+        else:
+            blended = transcript_scores
 
         return sorted(
-            zip(scores.tolist(), sentences),
+            zip(blended.tolist(), sentences),
             key=lambda x: x[0],
             reverse=True,
         )
@@ -105,7 +116,7 @@ def _clean_sentence(s: str) -> str:
     return s
 
 
-def summarize(transcript: str, keywords: List[str] | None = None) -> SummaryResult:
+def summarize(transcript: str, keywords: List[str] | None = None, question: str | None = None) -> SummaryResult:
     """
     Produce a summary of the transcript using extractive TF-IDF ranking.
 
@@ -113,6 +124,8 @@ def summarize(transcript: str, keywords: List[str] | None = None) -> SummaryResu
     ----------
     transcript : Full Whisper transcript text.
     keywords   : Optional list of user-supplied keywords for domain lookup.
+    question   : Original user question — when provided, blends query-relevance
+                 into sentence scoring so the summary directly answers what was asked.
 
     Returns
     -------
@@ -141,7 +154,7 @@ def summarize(transcript: str, keywords: List[str] | None = None) -> SummaryResu
             domain_confidence=domain.confidence,
         )
 
-    scored = _score_sentences(sentences)
+    scored = _score_sentences(sentences, question=question)
 
     # ── Summary: top N sentences merged in original order ────────────────────
     top_for_summary = set(s for _, s in scored[:_SUMMARY_SENTENCES])
@@ -177,9 +190,10 @@ def summarize(transcript: str, keywords: List[str] | None = None) -> SummaryResu
     )
 
 
-def summarize_global(texts: List[str], keywords: List[str] | None = None) -> SummaryResult:
+def summarize_global(texts: List[str], keywords: List[str] | None = None, question: str | None = None) -> SummaryResult:
     """
-    Produce a large global summary combining text from all sources (videos, tweets, Reddit, web).
+    Produce a large global summary combining text from all sources.
+    When question is provided, blends query-relevance into sentence scoring.
     """
     # Create the global corpus
     full_transcript = " ".join([t for t in texts if t and len(t.strip()) > 20])
@@ -206,7 +220,7 @@ def summarize_global(texts: List[str], keywords: List[str] | None = None) -> Sum
             domain_confidence=domain.confidence,
         )
 
-    scored = _score_sentences(sentences)
+    scored = _score_sentences(sentences, question=question)
 
     # ── Summary: top N sentences merged in original order ────────────────────
     top_for_summary = set(s for _, s in scored[:_SUMMARY_SENTENCES_GLOBAL])

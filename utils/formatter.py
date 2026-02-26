@@ -199,6 +199,15 @@ def format_output(
             
         if "_pagerank_consensus" in item:
             step_dict["pagerank_consensus"] = item["_pagerank_consensus"]
+            
+        if "top_comments" in item:
+            step_dict["top_comments"] = item["top_comments"]
+
+        if "transcript_language" in item:
+            step_dict["transcript_language"] = item["transcript_language"]
+            
+        if "language_label" in item:
+            step_dict["language_label"] = item["language_label"]
 
         steps.append(step_dict)
 
