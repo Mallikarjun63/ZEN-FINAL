@@ -293,6 +293,11 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
         # ── 9.5 Enrich Top YouTube Results with Transcription + Comments ──────────
         # Transcribe up to the top 3 YouTube videos and always fetch their comments
         top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
+        
+        # Whisper PyTorch model is globally cached and crashes if evaluated concurrently.
+        # We use a lock so downloads and API comment fetches run parallel, but transcription is serialized.
+        transcription_lock = asyncio.Lock()
+
         async def enrich_yt_video(yt_target):
             vid_url = yt_target.get("url", "")
             raw_vid_id = vid_url.split("v=")[-1].split("&")[0] if "v=" in vid_url else ""
@@ -309,9 +314,12 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                     audio_path = await asyncio.get_event_loop().run_in_executor(
                         None, lambda: download_audio(vid_url, out_dir=config.VIDEO_AUDIO_TMP_DIR)
                     )
-                    t_res = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: transcribe(audio_path, model_size="tiny")  # Forced 'tiny' for maximum speed
-                    )
+                    
+                    async with transcription_lock:
+                        t_res = await asyncio.get_event_loop().run_in_executor(
+                            None, lambda: transcribe(audio_path, model_size="tiny")  # Forced 'tiny' for maximum speed
+                        )
+                        
                     if t_res and t_res.text:
                         # Try Gemini-powered summary first, fall back to TF-IDF
                         lang_code = t_res.language or "unknown"
