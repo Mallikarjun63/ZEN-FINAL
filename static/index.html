@@ -716,6 +716,22 @@
       font-weight: 700;
       color: #fff;
       line-height: 1.35;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .yt-lang-tag {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      background: rgba(255, 0, 0, 0.15);
+      color: #ff8a8a;
+      border: 1px solid rgba(255, 0, 0, 0.3);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
     }
 
     .source-badge {
@@ -1263,7 +1279,10 @@
         <div class="step-card ${isOff ? 'official' : 'community'}" style="animation-delay:${delay}s">
           <div class="card-top">
             <div class="step-number">${step.step}</div>
-            <div class="card-title">${escHtml(step.title || 'Relevant Information')}</div>
+            <div class="card-title">
+              ${escHtml(step.title || 'Relevant Information')}
+              ${step.language_label ? `<span class="yt-lang-tag">🗣️ ${escHtml(step.language_label)}</span>` : ''}
+            </div>
             <span class="source-badge">${isOff ? '✓ Official' : '⚠ Community'}</span>
           </div>
           <div class="card-details">${escHtml(step.details || '')}</div>
