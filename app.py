@@ -293,7 +293,7 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
         # ── 9.5 Enrich Top YouTube Results with Transcription + Comments ──────────
         # Transcribe up to the top 3 YouTube videos and always fetch their comments
         top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
-        for yt_target in top_yt:
+        async def enrich_yt_video(yt_target):
             vid_url = yt_target.get("url", "")
             raw_vid_id = vid_url.split("v=")[-1].split("&")[0] if "v=" in vid_url else ""
 
@@ -310,7 +310,7 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                         None, lambda: download_audio(vid_url, out_dir=config.VIDEO_AUDIO_TMP_DIR)
                     )
                     t_res = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: transcribe(audio_path, model_size=config.WHISPER_MODEL_SIZE)
+                        None, lambda: transcribe(audio_path, model_size="tiny")  # Forced 'tiny' for maximum speed
                     )
                     if t_res and t_res.text:
                         # Try Gemini-powered summary first, fall back to TF-IDF
@@ -371,6 +371,10 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
                         logger.info("No relevant comments found for video %s", raw_vid_id)
                 except Exception as e:
                     logger.warning("Comment fetch failed for %s (skipping): %s", raw_vid_id, e)
+
+        if top_yt:
+            # Run all top YouTube enrichments concurrently, cutting time by 3x
+            await asyncio.gather(*(enrich_yt_video(yt_t) for yt_t in top_yt))
 
         # ── 10. Format (government step-by-step) ─────────────────────────────────
         steps_raw = format_output(deduped)
