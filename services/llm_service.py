@@ -64,17 +64,17 @@ def generate_video_summary(
     )
 
     prompt = (
-        "You are a helpful assistant summarizing YouTube video content for a civic information platform.\n\n"
+        "You are an expert civic explainer for a public information platform. Your job is to make complex government information extremely easy to understand.\n\n"
         f"{lang_note}\n\n"
-        "Here is the video content (transcript or description):\n"
+        "Here is the raw video content (transcript or description):\n"
         "<content>\n"
         f"{text[:20000]}\n"
         "</content>\n"
         f"{q_context}\n\n"
-        "Write a concise summary (3-5 sentences) that tells the user exactly what this video covers "
-        "and what they will learn from it. Be specific — mention key steps, facts, or procedures. "
-        "Write in plain English. Do NOT use bullet points; write flowing prose. "
-        "Do NOT start with 'This video'. Get straight to the point."
+        "Write a highly clear, concise, and beginner-friendly summary (3-4 sentences maximum). "
+        "Explain exactly what facts this video provides and what the viewer will learn, as if explaining it to a friend. "
+        "Do NOT use academic or robotic language. Do NOT say 'The speaker says...' or 'This video'. "
+        "Get straight to the point with actionable, plain-English advice. Do NOT use bullet points; write flowing prose."
     )
 
     try:

@@ -157,11 +157,15 @@ def summarize(transcript: str, keywords: List[str] | None = None, question: str 
     scored = _score_sentences(sentences, question=question)
 
     # ── Summary: top N sentences merged in original order ────────────────────
-    top_for_summary = set(s for _, s in scored[:_SUMMARY_SENTENCES])
-    # Preserve original sentence order in the summary paragraph
-    summary_sentences = [s for s in sentences if s in top_for_summary]
+    # We find the top N most important sentences but must print them in the exact
+    # chronological order they appeared in the video so that it reads naturally.
+    top_scored_sentences = sorted(scored[:_SUMMARY_SENTENCES], key=lambda x: x[0], reverse=True)
+    top_strings = {s for _, s in top_scored_sentences}
+    
+    summary_sentences = [s for s in sentences if s in top_strings]
     if not summary_sentences:
-        summary_sentences = [scored[0][1]]
+        summary_sentences = [scored[0][1]] if scored else []
+        
     video_summary = " ".join(_clean_sentence(s) for s in summary_sentences)
 
     # ── Key points: top N unique sentences (cleaned) ─────────────────────────
@@ -223,10 +227,13 @@ def summarize_global(texts: List[str], keywords: List[str] | None = None, questi
     scored = _score_sentences(sentences, question=question)
 
     # ── Summary: top N sentences merged in original order ────────────────────
-    top_for_summary = set(s for _, s in scored[:_SUMMARY_SENTENCES_GLOBAL])
-    summary_sentences = [s for s in sentences if s in top_for_summary]
+    top_scored_sentences = sorted(scored[:_SUMMARY_SENTENCES_GLOBAL], key=lambda x: x[0], reverse=True)
+    top_strings = {s for _, s in top_scored_sentences}
+    
+    summary_sentences = [s for s in sentences if s in top_strings]
     if not summary_sentences:
-        summary_sentences = [scored[0][1]]
+        summary_sentences = [scored[0][1]] if scored else []
+        
     global_summary = " ".join(_clean_sentence(s) for s in summary_sentences)
 
     # ── Key points: top N unique sentences ─────────────────────────
