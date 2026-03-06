@@ -1,8 +1,7 @@
 """
-config.py  [UPGRADED — Zen Citizen]
-──────────────────────────────────────
-Centralised environment variable loader.
-Missing keys are logged as warnings (server starts regardless).
+config/__init__.py
+──────────────────
+Import all config variables and submodules.
 """
 import logging
 import os
@@ -35,9 +34,9 @@ GEMINI_API_KEY: str          = os.getenv("GEMINI_API_KEY", "").strip()
 MONGODB_URI: str = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 
 # ── Ranking / Dedup / Cache ───────────────────────────────────────────────────
-RANKING_TOP_N: int       = int(os.getenv("RANKING_TOP_N", "5"))
-RANKING_MIN_SCORE: float = float(os.getenv("RANKING_MIN_SCORE", "0.05"))
-FETCH_LIMIT: int         = int(os.getenv("FETCH_LIMIT", "15"))
+RANKING_TOP_N: int       = int(os.getenv("RANKING_TOP_N", "15"))
+RANKING_MIN_SCORE: float = float(os.getenv("RANKING_MIN_SCORE", "0.01"))
+FETCH_LIMIT: int         = int(os.getenv("FETCH_LIMIT", "25"))
 DEDUP_THRESHOLD: float   = float(os.getenv("DEDUP_THRESHOLD", "0.85"))
 CACHE_TTL_HOURS: int     = int(os.getenv("CACHE_TTL_HOURS", "24"))
 
@@ -47,3 +46,27 @@ VIDEO_AUDIO_TMP_DIR: str = os.getenv("VIDEO_AUDIO_TMP_DIR", "/tmp/zen_video")
 MAX_COMMENTS_FETCH: int  = int(os.getenv("MAX_COMMENTS_FETCH", "100"))
 COMMENT_TOP_N: int       = int(os.getenv("COMMENT_TOP_N", "5"))
 
+# ── Civic Channels (imported from submodule) ─────────────────────────────────
+from .civic_channels import OFFICIAL_CHANNEL_IDS, TRUSTED_CHANNEL_IDS, COMMUNITY_CHANNEL_IDS
+
+__all__ = [
+    "YOUTUBE_API_KEY",
+    "REDDIT_CLIENT_ID",
+    "REDDIT_CLIENT_SECRET",
+    "REDDIT_USER_AGENT",
+    "TWITTER_BEARER_TOKEN",
+    "GEMINI_API_KEY",
+    "MONGODB_URI",
+    "RANKING_TOP_N",
+    "RANKING_MIN_SCORE",
+    "FETCH_LIMIT",
+    "DEDUP_THRESHOLD",
+    "CACHE_TTL_HOURS",
+    "WHISPER_MODEL_SIZE",
+    "VIDEO_AUDIO_TMP_DIR",
+    "MAX_COMMENTS_FETCH",
+    "COMMENT_TOP_N",
+    "OFFICIAL_CHANNEL_IDS",
+    "TRUSTED_CHANNEL_IDS",
+    "COMMUNITY_CHANNEL_IDS",
+]

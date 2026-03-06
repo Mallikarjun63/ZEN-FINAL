@@ -29,9 +29,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -45,12 +47,22 @@ import config
 from services.youtube_service import fetch_youtube_results
 from services.reddit_service import fetch_reddit_results
 from services.twitter_service import fetch_twitter_results
+from services.transcription_service import transcribe
+from services.comment_service import fetch_comments
+
+try:
+    from services.llm_service import generate_video_summary, generate_video_narrative
+except (ImportError, ModuleNotFoundError):
+    logger.warning("LLM service unavailable; video summarization disabled")
+    generate_video_summary = None
+    generate_video_narrative = None
 
 # ── Utils ─────────────────────────────────────────────────────────────────────
 from utils.keyword_extractor import extract_keywords
 from utils.router import decide_platforms
 from utils.ranking import rank_results
 from utils.formatter import format_output
+from utils.downloader import download_audio, cleanup_audio, DownloadError
 
 # ── Intelligence ──────────────────────────────────────────────────────────────
 from intelligence.domain_classifier import classify_domain
@@ -58,6 +70,8 @@ from intelligence.source_weighter import annotate_results
 from intelligence.credibility_scorer import annotate_credibility
 from intelligence.deduplicator import deduplicate
 from intelligence.confidence_calculator import calculate_confidence
+from intelligence.summarizer import summarize, summarize_global
+from intelligence.ranking import rank_comments
 
 # ── DB / Cache ────────────────────────────────────────────────────────────────
 from db.cache import get_cached, set_cache
@@ -120,6 +134,7 @@ class RankedCommentOut(BaseModel):
     author: str
     relevance_score: float
 
+
 class StepItem(BaseModel):
     step: int
     title: str
@@ -132,9 +147,27 @@ class StepItem(BaseModel):
     pagerank_consensus: Optional[float] = None
     transcription_summary: Optional[str] = None
     transcription_key_points: Optional[List[str]] = None
-    transcript_language: Optional[str] = None   # Whisper-detected language code e.g. 'en', 'hi'
-    language_label: Optional[str] = None        # Human-readable: 'English', 'Hindi', etc.
+    transcript_language: Optional[str] = None
+    language_label: Optional[str] = None
     top_comments: Optional[List[RankedCommentOut]] = None
+    content_type: Optional[str] = "information"
+    problem_category: Optional[str] = None
+    item_summary: Optional[str] = None
+    lang_code: Optional[str] = "en"
+    lang_name: Optional[str] = "English"
+
+
+class CommentOut(BaseModel):
+    """A single YouTube comment for the separate comments section."""
+    text: str
+    author: str
+    like_count: int = 0
+    video_title: str = ""
+    video_url: str = ""
+    content_type: str = "information"
+    problem_category: Optional[str] = None
+    lang_code: str = "en"
+    lang_name: str = "English"
 
 
 class ConfidenceInfo(BaseModel):
@@ -151,20 +184,20 @@ class QueryResponse(BaseModel):
     platforms_queried: List[str]
     total_results: int
     steps: List[StepItem]
+    information_steps: List[StepItem] = []
+    opinion_steps: List[StepItem] = []
+    problem_steps: List[StepItem] = []
     cached: bool
-    global_summary: Optional[str] = None
-    global_key_points: Optional[List[str]] = None
+    all_comments: List[CommentOut] = []
 
 
 # ── Language code → human name map (Whisper ISO codes) ───────────────────────
 _LANG_CODES: Dict[str, str] = {
+    # Indian languages
     "en": "English", "hi": "Hindi", "ta": "Tamil", "te": "Telugu",
     "kn": "Kannada", "ml": "Malayalam", "mr": "Marathi", "gu": "Gujarati",
     "bn": "Bengali", "pa": "Punjabi", "ur": "Urdu", "or": "Odia",
-    "as": "Assamese", "sa": "Sanskrit", "ne": "Nepali", "si": "Sinhala",
-    "zh": "Chinese", "ar": "Arabic", "fr": "French", "de": "German",
-    "es": "Spanish", "ja": "Japanese", "ko": "Korean", "pt": "Portuguese",
-    "ru": "Russian", "it": "Italian", "tr": "Turkish", "id": "Indonesian",
+    "as": "Assamese", "sa": "Sanskrit",
 }
 
 # ── Service dispatcher ────────────────────────────────────────────────────────
@@ -175,11 +208,25 @@ _SERVICE_MAP = {
     "twitter": fetch_twitter_results,
 }
 
+
 async def _fetch_platform(
     platform: str,
     keywords: List[str],
 ) -> tuple[str, List[Dict[str, Any]]]:
-    """Fetch one platform, return (name, results). Never raises."""
+    """Fetch results from a single platform service.
+
+    Args:
+        platform: Name of the platform to fetch from
+            (e.g. 'youtube', 'reddit', 'twitter').
+        keywords: List of extracted keywords to search for.
+
+    Returns:
+        Tuple of (platform_name, results_list). Returns an empty
+        list if the platform is unknown or if fetching fails.
+
+    Raises:
+        Never raises — all exceptions are caught and logged internally.
+    """
     fn = _SERVICE_MAP.get(platform)
     if not fn:
         return platform, []
@@ -189,11 +236,24 @@ async def _fetch_platform(
     except Exception as exc:  # noqa: BLE001
         logger.error("Fetch error [%s]: %s", platform, exc)
         return platform, []
-# ── Routes ─────────────────────────────────────────────────────────────────────
+
+
+# ── Routes ────────────────────────────────────────────────────────────────────
 
 @app.get("/", include_in_schema=False)
 async def serve_ui() -> FileResponse:
-    """Serve the Zen Citizen web UI."""
+    """Serve the Zen Citizen frontend web UI.
+
+    Args:
+        None
+
+    Returns:
+        FileResponse serving index.html if it exists, otherwise
+        a JSONResponse with an API reference message.
+
+    Raises:
+        Nothing — falls back to JSON response if index.html is missing.
+    """
     index_path = Path(__file__).parent / "static" / "index.html"
     if index_path.exists():
         return FileResponse(str(index_path), media_type="text/html")
@@ -202,6 +262,18 @@ async def serve_ui() -> FileResponse:
 
 @app.get("/health", summary="Health check")
 async def health_check() -> Dict[str, str]:
+    """Return a simple health status for the service.
+
+    Args:
+        None
+
+    Returns:
+        Dict with 'status' set to 'ok' and 'service' with the
+        service name string.
+
+    Raises:
+        Nothing — always returns a successful response.
+    """
     return {"status": "ok", "service": "Zen Citizen Civic Intelligence Engine"}
 
 
@@ -211,34 +283,35 @@ async def health_check() -> Dict[str, str]:
     summary="Submit a civic question for intelligent multi-source research",
 )
 async def query_endpoint(request: QueryRequest) -> QueryResponse:
-    """
-    Full Zen Citizen pipeline. Steps:
+    """Run the full Zen Citizen civic intelligence pipeline for a question.
 
-    1. Cache check (MongoDB TTL cache)
-    2. Keyword extraction (RAKE-NLTK)
-    3. Domain classification (10 civic domains)
-    4. Platform routing
-    5. Concurrent API fetch (YouTube + Reddit + Twitter, whitelisted)
-    6. Source authority weighting
-    7. TF-IDF cosine similarity ranking (per source)
-    8. Credibility scoring (authority + relevance + recency − clickbait)
-    9. Deduplication (cosine similarity threshold)
-    10. Government step-by-step formatting
-    11. Query-level confidence calculation
-    12. Cache store
+    Args:
+        request: QueryRequest containing the natural language civic
+            question and an optional use_cache flag.
+
+    Returns:
+        QueryResponse with domain classification, confidence score,
+        keywords, platforms queried, formatted step-by-step results,
+        global summary, and cache status.
+
+    Raises:
+        HTTPException 422: If no meaningful keywords can be extracted
+            from the question.
+        HTTPException 500: If an unexpected error occurs during
+            pipeline execution.
     """
     question = request.question.strip()
     logger.info("Zen Citizen query: %s", question)
 
     try:
-        # ── 1. Cache check ───────────────────────────────────────────────────────
+        # ── 1. Cache check ────────────────────────────────────────────────────────
         if request.use_cache:
             cached_payload = await get_cached(question)
             if cached_payload:
                 cached_payload["cached"] = True
                 return QueryResponse(**cached_payload)
 
-        # ── 2. Keyword extraction ────────────────────────────────────────────────
+        # ── 2. Keyword extraction ─────────────────────────────────────────────────
         keywords = extract_keywords(question)
         if not keywords:
             raise HTTPException(
@@ -247,28 +320,26 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
             )
         logger.info("Keywords: %s", keywords)
 
-        # ── 3. Domain classification ─────────────────────────────────────────────
+        # ── 3. Domain classification ──────────────────────────────────────────────
         domain_result = classify_domain(question, keywords)
         logger.info("Domain: %s (conf=%.2f)", domain_result.domain, domain_result.confidence)
 
-        # ── 4. Platform routing ──────────────────────────────────────────────────
+        # ── 4. Platform routing ───────────────────────────────────────────────────
         platforms = decide_platforms(question, keywords)
         logger.info("Platforms: %s", platforms)
 
-        # ── 5. Concurrent fetch ──────────────────────────────────────────────────
+        # ── 5. Concurrent fetch ───────────────────────────────────────────────────
         fetch_tasks = [_fetch_platform(p, keywords) for p in platforms]
         fetched: List[tuple[str, List[Dict[str, Any]]]] = await asyncio.gather(*fetch_tasks)
 
-        # ── 6. Source weighting & 7. TF-IDF ranking ─────────────────────────────
+        # ── 6. Source weighting & 7. TF-IDF ranking ──────────────────────────────
         all_results: List[Dict[str, Any]] = []
 
         for platform_name, raw in fetched:
             if not raw:
                 continue
             try:
-                # Annotate source authority before ranking
                 weighted = annotate_results(raw)
-
                 ranked = rank_results(
                     query=question,
                     results=weighted,
@@ -286,132 +357,165 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
         # ── 8. Credibility scoring ────────────────────────────────────────────────
         scored = annotate_credibility(all_results)
 
-        # ── 9. Deduplication ─────────────────────────────────────────────────────
+        # ── 9. Deduplication ──────────────────────────────────────────────────────
         deduped = deduplicate(scored, threshold=config.DEDUP_THRESHOLD)
         logger.info("After dedup: %d results", len(deduped))
 
         # ── 9.5 Enrich Top YouTube Results with Transcription + Comments ──────────
-        # Transcribe up to the top 3 YouTube videos and always fetch their comments
-        top_yt = [r for r in deduped if "youtube.com" in str(r.get("url", ""))][:3]
+        # DISABLED FOR SPEED: Transcription is slow and causes timeouts
+        # TODO: Implement async model loading or use a queue-based approach
         
-        # Whisper PyTorch model is globally cached and crashes if evaluated concurrently.
-        # We use a lock so downloads and API comment fetches run parallel, but transcription is serialized.
-        transcription_lock = asyncio.Lock()
-
-        async def enrich_yt_video(yt_target):
-            vid_url = yt_target.get("url", "")
-            raw_vid_id = vid_url.split("v=")[-1].split("&")[0] if "v=" in vid_url else ""
-
-            # ── A. Transcription (optional — skipped if Whisper not installed) ──
-            logger.info("Enriching YouTube Result: %s", vid_url)
-            try:
-                from utils.downloader import download_audio, cleanup_audio
-                from services.transcription_service import transcribe
-                from intelligence.summarizer import summarize
-
-                audio_path = None
-                try:
-                    audio_path = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: download_audio(vid_url, out_dir=config.VIDEO_AUDIO_TMP_DIR)
-                    )
-                    
-                    async with transcription_lock:
-                        t_res = await asyncio.get_event_loop().run_in_executor(
-                            None, lambda: transcribe(audio_path, model_size="tiny")  # Forced 'tiny' for maximum speed
-                        )
-                        
-                    if t_res and t_res.text:
-                        # Try Gemini-powered summary first, fall back to TF-IDF
-                        lang_code = t_res.language or "unknown"
-                        lang_name = _LANG_CODES.get(lang_code, lang_code)
-                        gemini_summary = None
-                        try:
-                            from services.llm_service import generate_video_summary
-                            gemini_summary = generate_video_summary(
-                                text=t_res.text,
-                                question=question,
-                                language=lang_name,
-                            )
-                        except Exception as ge:
-                            logger.warning("Gemini summarizer failed, falling back to TF-IDF: %s", ge)
-
-                        if gemini_summary:
-                            yt_target["text"] = "[Audio Transcribed]"
-                            yt_target["transcription_summary"] = gemini_summary
-                            yt_target["transcription_key_points"] = []  # Gemini gives prose, not bullets
-                        else:
-                            sum_res = summarize(t_res.text, keywords, question=question)
-                            if (sum_res.video_summary and
-                                len(sum_res.video_summary) > 20 and
-                                "too short to summarize" not in sum_res.video_summary):
-                                yt_target["text"] = "[Audio Transcribed]"
-                                yt_target["transcription_summary"] = sum_res.video_summary
-                                yt_target["transcription_key_points"] = sum_res.key_points
-
-                        yt_target["transcript_language"] = lang_code
-                        yt_target["language_label"] = lang_name
-                        logger.info("Transcription done: lang=%s", lang_code)
-                except Exception as e:
-                    logger.warning("Transcription enrichment failed (skipping): %s", e)
-                finally:
-                    if audio_path:
-                        cleanup_audio(audio_path)
-            except ImportError:
-                logger.info("Whisper/yt-dlp not available for transcription enrichment")
-
-            # ── B. Comments — always fetch, independent of transcription ─────────
-            if raw_vid_id:
-                try:
-                    from services.comment_service import fetch_comments
-                    from intelligence.ranking import rank_comments
-
-                    comments = await fetch_comments(raw_vid_id, max_results=config.COMMENT_TOP_N * 4)
-                    # Use transcription summary as ranking reference if available, else title
-                    reference_text = yt_target.get("transcription_summary") or yt_target.get("title", "")
-                    rcs = rank_comments(reference_text, comments, top_n=config.COMMENT_TOP_N)
-                    if rcs:
-                        yt_target["top_comments"] = [
-                            {"comment": rc.comment, "author": rc.author, "relevance_score": rc.relevance_score}
-                            for rc in rcs
-                        ]
-                        logger.info("Fetched %d ranked comments for video %s", len(rcs), raw_vid_id)
-                    else:
-                        logger.info("No relevant comments found for video %s", raw_vid_id)
-                except Exception as e:
-                    logger.warning("Comment fetch failed for %s (skipping): %s", raw_vid_id, e)
-
-        if top_yt:
-            # Run all top YouTube enrichments concurrently, cutting time by 3x
-            await asyncio.gather(*(enrich_yt_video(yt_t) for yt_t in top_yt))
-
-        # ── 10. Format (government step-by-step) ─────────────────────────────────
+        # ── 10. Format (government step-by-step) ──────────────────────────────────
         steps_raw = format_output(deduped)
 
-        # ── 11. Confidence calculation ────────────────────────────────────────────
+        # ── 10.1 Split by content type (information / opinion / problems) ────────
+        MIN_PROBLEMS = 4
+        MIN_INFO = 4
+        MIN_OPINIONS = 4
+
+        info_steps = []
+        opinion_steps = []
+        problem_steps = []
+        for s in steps_raw:
+            ct = s.get("content_type", "information")
+            if ct == "problem":
+                problem_steps.append(s)
+            elif ct == "opinion":
+                opinion_steps.append(s)
+            else:
+                info_steps.append(s)
+
+        # ── Smart redistribution to guarantee minimums ────────────────────────
+        # Buckets: (list_ref, min_count, label, assign_fn)
+        def _assign_info(s):
+            s["content_type"] = "information"
+            s.pop("problem_category", None)
+
+        def _assign_opinion(s):
+            s["content_type"] = "opinion"
+            s.pop("problem_category", None)
+
+        def _assign_problem(s):
+            s["content_type"] = "problem"
+            s["problem_category"] = s.get("problem_category") or "general"
+
+        buckets = [
+            (info_steps, MIN_INFO, _assign_info),
+            (opinion_steps, MIN_OPINIONS, _assign_opinion),
+            (problem_steps, MIN_PROBLEMS, _assign_problem),
+        ]
+
+        # Run up to 10 rounds to fill under-minimum buckets from over-surplus ones
+        for _round in range(10):
+            all_ok = True
+            for target_list, target_min, assign_fn in buckets:
+                if len(target_list) >= target_min:
+                    continue
+                all_ok = False
+                needed = target_min - len(target_list)
+
+                # Find the donor bucket with the biggest surplus over ITS minimum
+                best_donor = None
+                best_surplus = 0
+                for donor_list, donor_min, _ in buckets:
+                    if donor_list is target_list:
+                        continue
+                    surplus = len(donor_list) - donor_min
+                    if surplus > best_surplus:
+                        best_surplus = surplus
+                        best_donor = donor_list
+
+                if best_donor is None or best_surplus <= 0:
+                    # No donor has surplus — take from largest bucket anyway
+                    for donor_list, donor_min, _ in buckets:
+                        if donor_list is target_list:
+                            continue
+                        if len(donor_list) > 1 and len(donor_list) > len(best_donor or []):
+                            best_donor = donor_list
+                    if not best_donor:
+                        break
+
+                # Move items (prefer non-official)
+                candidates = [s for s in best_donor if not s.get("is_official", False)]
+                if not candidates:
+                    candidates = list(best_donor)
+                to_move = candidates[:needed]
+                for s in to_move:
+                    best_donor.remove(s)
+                    assign_fn(s)
+                    target_list.append(s)
+
+            if all_ok:
+                break
+
+        # Re-number steps within each category
+        for i, s in enumerate(info_steps, start=1):
+            s["step"] = i
+        for i, s in enumerate(opinion_steps, start=1):
+            s["step"] = i
+        for i, s in enumerate(problem_steps, start=1):
+            s["step"] = i
+
+        # ── 11. Confidence calculation ─────────────────────────────────────────
         conf = calculate_confidence(
             results=deduped,
             domain_confidence=domain_result.confidence,
         )
 
-        # ── 10.5 Global Aggregation Summary ───────────────────────────────────────
-        global_summary_text = None
-        global_key_points = None
+        # ── 11.5 Fetch YouTube comments for the separate Comments section ─────────
+        all_comments_out: List[Dict[str, Any]] = []
         try:
-            from intelligence.summarizer import summarize_global
-            all_texts = []
-            for r in deduped:
-                if "transcription_summary" in r:
-                    all_texts.append(r["transcription_summary"])
-                elif r.get("text"):
-                    all_texts.append(r["text"])
-                
-            if all_texts:
-                global_sum_res = summarize_global(all_texts, keywords, question=question)
-                if global_sum_res and "too short" not in global_sum_res.video_summary.lower() and "not enough detailed" not in global_sum_res.video_summary.lower():
-                    global_summary_text = global_sum_res.video_summary
-                    global_key_points = global_sum_res.key_points
+            import re as _re
+            yt_pattern = _re.compile(r'youtube\.com/watch\?v=([\w-]+)')
+            yt_videos = []
+            for s in steps_raw:
+                m = yt_pattern.search(s.get("source", ""))
+                if m:
+                    yt_videos.append((m.group(1), s.get("title", ""), s.get("source", "")))
+
+            if yt_videos:
+                comment_tasks = [
+                    fetch_comments(vid_id, max_results=10)
+                    for vid_id, _, _ in yt_videos[:8]
+                ]
+                comment_results = await asyncio.gather(*comment_tasks, return_exceptions=True)
+
+                for (vid_id, vid_title, vid_url), cresult in zip(yt_videos[:8], comment_results):
+                    if isinstance(cresult, Exception):
+                        continue
+                    for c in cresult:
+                        from intelligence.content_classifier import detect_language
+                        lang = detect_language(c.text)
+                        all_comments_out.append({
+                            "text": c.text,
+                            "author": c.author,
+                            "like_count": c.like_count,
+                            "video_title": vid_title,
+                            "video_url": vid_url,
+                            "content_type": c.content_type,
+                            "problem_category": c.problem_category if c.problem_category else None,
+                            "lang_code": lang["lang_code"],
+                            "lang_name": lang["lang_name"],
+                        })
+
+            # Sort comments by content length (quality proxy) and cap at 15
+            all_comments_out.sort(key=lambda c: len(c.get("text", "")), reverse=True)
+            all_comments_out = all_comments_out[:15]
+            logger.info("Fetched %d comments for Comments section.", len(all_comments_out))
         except Exception as e:
-            logger.warning("Global summarization failed: %s", e)
+            logger.warning("Comment fetching for Comments section failed: %s", e)
+
+        # ── 10.5 Per-item simple-language summaries ────────────────────────────────
+        try:
+            from services.llm_service import summarize_item
+            for s in steps_raw:
+                text_for_summary = s.get("details", "") or s.get("title", "")
+                if text_for_summary and len(text_for_summary.strip()) >= 15:
+                    item_sum = summarize_item(text_for_summary)
+                    if item_sum:
+                        s["item_summary"] = item_sum
+        except Exception as e:
+            logger.warning("Per-item summarization failed: %s", e)
 
         # ── Build response dict ───────────────────────────────────────────────────
         response_dict: Dict[str, Any] = {
@@ -426,16 +530,19 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
             "platforms_queried": platforms,
             "total_results": len(steps_raw),
             "steps": steps_raw,
-            "global_summary": global_summary_text,
-            "global_key_points": global_key_points,
+            "information_steps": info_steps,
+            "opinion_steps": opinion_steps,
+            "problem_steps": problem_steps,
+            "all_comments": all_comments_out,
             "cached": False,
         }
 
-        # ── 12. Cache store (non-blocking) ────────────────────────────────────────
+        # ── 12. Cache store (non-blocking) ─────────────────────────────────────────
         if request.use_cache:
             asyncio.create_task(set_cache(question, response_dict))
 
         return QueryResponse(**response_dict)
+
     except HTTPException:
         raise
     except Exception as e:
@@ -449,17 +556,6 @@ async def query_endpoint(request: QueryRequest) -> QueryResponse:
 # ════════════════════════════════════════════════════════════════════════════════
 # VIDEO INTELLIGENCE PIPELINE  —  POST /analyze-video
 # ════════════════════════════════════════════════════════════════════════════════
-
-# ── Lazy imports for video pipeline (only load when endpoint is called) ────────
-def _import_video_deps():
-    """Lazy import so server starts even if Whisper/yt-dlp are not installed."""
-    from utils.downloader import download_audio, cleanup_audio, DownloadError
-    from services.transcription_service import transcribe
-    from services.comment_service import fetch_comments
-    from intelligence.summarizer import summarize
-    from intelligence.ranking import rank_comments
-    return download_audio, cleanup_audio, DownloadError, transcribe, fetch_comments, summarize, rank_comments
-
 
 # ── Pydantic models ───────────────────────────────────────────────────────────
 
@@ -495,28 +591,53 @@ class VideoAnalysisResponse(BaseModel):
 # ── Video resolver helper ─────────────────────────────────────────────────────
 
 def _extract_video_id(url: str) -> Optional[str]:
-    """Extract YouTube video ID from a URL."""
-    import re as _re
+    """Extract an 11-character YouTube video ID from a URL.
+
+    Args:
+        url: A YouTube URL in any common format including
+            watch (v=), youtu.be, embed, or /v/ style URLs.
+
+    Returns:
+        The 11-character video ID string if found, or None
+        if no valid video ID pattern is matched.
+
+    Raises:
+        Nothing — returns None if the pattern does not match.
+    """
     patterns = [
         r"(?:v=|youtu\.be/|embed/|v/)([a-zA-Z0-9_-]{11})",
     ]
     for pattern in patterns:
-        m = _re.search(pattern, url)
+        m = re.search(pattern, url)
         if m:
             return m.group(1)
     return None
 
 
 async def _resolve_video(url: Optional[str], query: Optional[str]) -> tuple[str, str, str]:
-    """
-    Return (video_id, title, watch_url) from either a direct URL or a search query.
-    Raises HTTPException if neither is provided or no video is found.
+    """Resolve a YouTube video to its ID, title, and watch URL.
+
+    Args:
+        url: Direct YouTube video URL. Takes priority over query
+            if both are provided.
+        query: Natural language search string used to find the
+            most relevant video via YouTube search API.
+
+    Returns:
+        Tuple of (video_id, video_title, watch_url).
+
+    Raises:
+        HTTPException 422: If url is provided but the video ID
+            cannot be parsed from it.
+        HTTPException 404: If query is provided but no matching
+            videos are found.
+        HTTPException 503: If the YouTube search API call fails.
+        HTTPException 422: If neither url nor query is provided.
     """
     if url:
         vid_id = _extract_video_id(url)
         if not vid_id:
             raise HTTPException(status_code=422, detail="Could not parse a valid YouTube video ID from the URL.")
-        # Fetch title
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
                 resp = await client.get(
@@ -567,18 +688,20 @@ async def _resolve_video(url: Optional[str], query: Optional[str]) -> tuple[str,
     summary="Transcribe and analyze a YouTube video with comments",
 )
 async def analyze_video(request: VideoRequest) -> VideoAnalysisResponse:
-    """
-    Full Video Intelligence Pipeline:
+    """Run the full video intelligence pipeline on a YouTube video.
 
-    1. Resolve video (URL → ID) or (query → search → top video)
-    2. MongoDB cache check
-    3. Fetch + spam-filter comments (YouTube commentThreads API)
-    4. Download audio (yt-dlp)
-    5. Transcribe audio (Whisper local model)
-    6. Extractive summarization (TF-IDF sentence ranking)
-    7. Rank comments by relevance to transcript (cosine similarity)
-    8. Confidence score calculation
-    9. MongoDB cache store
+    Args:
+        request: VideoRequest containing either a direct YouTube video
+            URL or a search query string, and an optional use_cache flag.
+
+    Returns:
+        VideoAnalysisResponse with video metadata, transcription summary,
+        key points, topic category, ranked comments, AI narrative,
+        confidence score, detected language, and cache status.
+
+    Raises:
+        HTTPException 422: If neither url nor query is provided.
+        HTTPException 500: If an unexpected error occurs during processing.
     """
     if not request.url and not request.query:
         raise HTTPException(
@@ -598,16 +721,6 @@ async def analyze_video(request: VideoRequest) -> VideoAnalysisResponse:
             if cached:
                 cached["cached"] = True
                 return VideoAnalysisResponse(**cached)
-
-        # ── Load video pipeline lazily ─────────────────────────────────────────────
-        try:
-            (download_audio, cleanup_audio, DownloadError,
-             transcribe, fetch_comments, summarize, rank_comments) = _import_video_deps()
-        except ImportError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Video pipeline dependencies not installed: {exc}. Run: pip3 install yt-dlp openai-whisper",
-            ) from exc
 
         # ── 3. Fetch comments (parallel with download) ────────────────────────────
         comments_task = asyncio.create_task(
@@ -670,17 +783,13 @@ async def analyze_video(request: VideoRequest) -> VideoAnalysisResponse:
         ai_narrative = None
         if has_transcript:
             try:
-                from services.llm_service import generate_video_narrative
-                
-                # Format comments for LLM (max 10)
                 llm_comments = [
-                    {"author": rc.author, "comment": rc.comment} 
+                    {"author": rc.author, "comment": rc.comment}
                     for rc in ranked_comments[:10]
                 ]
-                
                 ai_narrative = generate_video_narrative(
                     transcript_text=transcript_text,
-                    top_comments=llm_comments
+                    top_comments=llm_comments,
                 )
             except Exception as exc:
                 logger.warning("Generative AI Narrative failed: %s", exc)
@@ -712,6 +821,7 @@ async def analyze_video(request: VideoRequest) -> VideoAnalysisResponse:
             asyncio.create_task(set_cache(cache_key, response_dict))
 
         return VideoAnalysisResponse(**response_dict)
+
     except HTTPException:
         raise
     except Exception as e:
@@ -722,18 +832,128 @@ async def analyze_video(request: VideoRequest) -> VideoAnalysisResponse:
         )
 
 
+# ── Translation endpoint ──────────────────────────────────────────────────────
+
+class TranslateRequest(BaseModel):
+    text: str
+    lang_code: str = "auto"
+
+
+@app.post("/translate", summary="Translate text to English")
+async def translate_endpoint(request: TranslateRequest) -> Dict[str, Any]:
+    """Translate text to English using Google Translate free API."""
+    text = request.text.strip()
+    lang = request.lang_code.strip()
+    if not text:
+        return {"translated_text": "", "source_lang": lang}
+
+    try:
+        import httpx
+        from intelligence.romanized_detector import detect_romanized_language
+        from intelligence.romanized_translator import translate_romanized_auto
+
+        # Step 1: Try local dictionary translation for romanized text
+        local_result = translate_romanized_auto(text)
+        if local_result:
+            translated_text, detected_lang = local_result
+            # Only use local translation if it actually changed the text
+            if translated_text.lower().strip() != text.lower().strip():
+                return {
+                    "translated_text": translated_text,
+                    "source_lang": detected_lang,
+                }
+
+        # Step 2: Fallback to Google Translate
+        detected_romanized = detect_romanized_language(text)
+
+        langs_to_try = []
+        if detected_romanized:
+            langs_to_try.append(detected_romanized)
+            if detected_romanized != "hi":
+                langs_to_try.append("hi")
+        if lang not in ("en", "auto", ""):
+            langs_to_try.append(lang)
+        langs_to_try.append("auto")
+        # Deduplicate while preserving order
+        seen = set()
+        langs_to_try = [x for x in langs_to_try if not (x in seen or seen.add(x))]
+
+        url = "https://translate.googleapis.com/translate_a/single"
+
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for src_lang in langs_to_try:
+                params = {
+                    "client": "gtx",
+                    "sl": src_lang,
+                    "tl": "en",
+                    "dt": "t",
+                    "q": text[:500],
+                }
+                resp = await client.get(url, params=params)
+                resp.raise_for_status()
+                data = resp.json()
+
+                translated_parts = []
+                if data and data[0]:
+                    for part in data[0]:
+                        if part and part[0]:
+                            translated_parts.append(part[0])
+                translated = " ".join(translated_parts).strip() if translated_parts else ""
+
+                google_detected = data[2] if len(data) > 2 else src_lang
+
+                if translated and translated.lower().strip() != text.lower().strip():
+                    return {
+                        "translated_text": translated,
+                        "source_lang": google_detected or src_lang,
+                    }
+
+            # None of the attempts produced a different translation
+            return {
+                "translated_text": text,
+                "source_lang": "en",
+                "note": "Already in English",
+            }
+    except Exception as e:
+        logger.warning("Translation failed: %s", e)
+        return {"translated_text": text, "source_lang": lang, "error": str(e)}
+
+
 # ── Lifecycle events ──────────────────────────────────────────────────────────
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
+    """Close the MongoDB database connection on server shutdown.
+
+    Args:
+        None
+
+    Returns:
+        None
+
+    Raises:
+        Nothing — close_db handles its own cleanup silently.
+    """
     await close_db()
-
-
 
 # ── Global exception handler ──────────────────────────────────────────────────
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Handle any unhandled exceptions and return a structured JSON error.
+
+    Args:
+        request: The incoming FastAPI Request object that triggered
+            the exception.
+        exc: The unhandled Exception that was raised.
+
+    Returns:
+        JSONResponse with status 500 containing 'error' and
+        'detail' fields describing the failure.
+
+    Raises:
+        Nothing — this is the last line of exception handling.
+    """
     logger.exception("Unhandled exception on %s %s", request.method, request.url)
     return JSONResponse(
         status_code=500,

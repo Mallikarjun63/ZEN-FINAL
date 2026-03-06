@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 import tweepy
 
 import config
+from intelligence.content_classifier import classify_content_detailed
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +93,15 @@ async def fetch_twitter_results(
                     users_map[str(u.id)] = {"username": u.username}
 
             for tweet in (official_resp.data or []):
+                tweet_text = tweet.text or ""
+                detail = classify_content_detailed(tweet_text)
                 results.append({
                     "title": "",
-                    "text": tweet.text or "",
+                    "text": tweet_text,
                     "url": f"https://twitter.com/i/web/status/{tweet.id}",
                     "source_type": "official",
+                    "content_type": detail["content_type"],
+                    **({"problem_category": detail["problem_category"]} if "problem_category" in detail else {}),
                 })
         except tweepy.errors.TweepyException as exc:
             logger.warning("Official Twitter query failed: %s", exc)
@@ -115,14 +120,43 @@ async def fetch_twitter_results(
             for tweet in (general_resp.data or []):
                 if tweet.text[:50] in seen_official_texts:
                     continue
+                tweet_text = tweet.text or ""
+                detail = classify_content_detailed(tweet_text)
                 results.append({
                     "title": "",
-                    "text": tweet.text or "",
+                    "text": tweet_text,
                     "url": f"https://twitter.com/i/web/status/{tweet.id}",
                     "source_type": "community",
+                    "content_type": detail["content_type"],
+                    **({"problem_category": detail["problem_category"]} if "problem_category" in detail else {}),
                 })
         except tweepy.errors.TweepyException as exc:
             logger.warning("General Twitter query failed: %s", exc)
+
+        # ── Query 3: Complaint-specific search ────────────────────────────────
+        complaint_terms = "(problem OR issue OR complaint OR \"not working\" OR frustrated OR scam OR delayed OR rejected)"
+        complaint_query = f"{keyword_part} {complaint_terms} -is:retweet lang:en"
+        try:
+            complaint_resp = client.search_recent_tweets(
+                query=complaint_query,
+                max_results=10,
+                tweet_fields=["text", "author_id", "id"],
+            )
+            seen_texts = {r["text"][:50] for r in results}
+            for tweet in (complaint_resp.data or []):
+                if tweet.text[:50] in seen_texts:
+                    continue
+                tweet_text = tweet.text or ""
+                results.append({
+                    "title": "",
+                    "text": tweet_text,
+                    "url": f"https://twitter.com/i/web/status/{tweet.id}",
+                    "source_type": "community",
+                    "content_type": "problem",
+                    "problem_category": "complaint",
+                })
+        except tweepy.errors.TweepyException as exc:
+            logger.warning("Complaint Twitter query failed: %s", exc)
 
     except Exception as exc:  # noqa: BLE001
         logger.error("Unexpected Twitter error: %s", exc)

@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 import httpx
 
 import config
+from intelligence.content_classifier import classify_content_detailed
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,8 @@ class Comment:
     like_count: int
     published_at: str
     comment_id: str
+    content_type: str = "information"  # "information" or "problem"
+    problem_category: str = ""  # "complaint", "issue", "grievance", "help_needed", "general"
 
 
 def _is_spam(text: str) -> bool:
@@ -104,12 +107,15 @@ async def fetch_comments(
                     if not text or _is_spam(text):
                         continue
 
+                    detail = classify_content_detailed(text)
                     comments.append(Comment(
                         text=text,
                         author=snip.get("authorDisplayName", "Anonymous"),
                         like_count=int(snip.get("likeCount", 0)),
                         published_at=snip.get("publishedAt", ""),
                         comment_id=top.get("id", ""),
+                        content_type=detail["content_type"],
+                        problem_category=detail.get("problem_category", ""),
                     ))
 
                 fetched += batch

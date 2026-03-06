@@ -2,7 +2,6 @@
 utils/downloader.py
 ────────────────────
 Downloads YouTube audio using yt-dlp.
-
 The audio is extracted as an mp3/m4a file using ffmpeg under the hood.
 Raises DownloadError on any failure so the caller can handle gracefully.
 """
@@ -15,16 +14,42 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+import yt_dlp  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 
 class DownloadError(Exception):
-    """Raised when audio download fails."""
+    """Raised when audio download fails.
+
+    Args:
+        None
+
+    Returns:
+        None
+
+    Raises:
+        Nothing — this is the exception itself, not a function.
+    """
 
 
 def _sanitize_filename(name: str) -> str:
-    """Remove characters that are invalid in filenames."""
-    return re.sub(r"[^\w\-_.]", "_", name)[:80]
+    """Remove characters that are invalid in filenames.
+
+    Args:
+        name: Raw string to sanitize, typically a video title
+            or filename prefix.
+
+    Returns:
+        Sanitized string with invalid characters replaced by
+        underscores, stripped of leading/trailing dots and
+        whitespace, truncated to 80 characters.
+
+    Raises:
+        Nothing — always returns a safe string.
+    """
+    sanitized = re.sub(r"[^\w\-_.]", "_", name)[:80]
+    return sanitized.strip(".").strip()
 
 
 def download_audio(
@@ -32,34 +57,27 @@ def download_audio(
     out_dir: Optional[str] = None,
     filename_prefix: str = "zen_video",
 ) -> str:
+    """Download audio-only stream from a YouTube URL and save as mp3.
+
+    Args:
+        video_url: Full YouTube video URL to download audio from.
+        out_dir: Directory to save the output file. Defaults to a
+            system temp directory if not provided.
+        filename_prefix: Prefix string for the output filename.
+            Defaults to 'zen_video'.
+
+    Returns:
+        Absolute path string to the downloaded audio file (.mp3).
+
+    Raises:
+        DownloadError: If the download fails, or if the output audio
+            file cannot be found after download.
     """
-    Download audio-only stream from a YouTube URL.
-
-    Parameters
-    ----------
-    video_url      : Full YouTube video URL.
-    out_dir        : Directory to save the file. Defaults to system tmp.
-    filename_prefix: Filename prefix for the output file.
-
-    Returns
-    -------
-    Absolute path to the downloaded audio file (.mp3).
-
-    Raises
-    ------
-    DownloadError : On any download or conversion failure.
-    """
-    try:
-        import yt_dlp  # type: ignore
-    except ImportError:
-        raise DownloadError(
-            "yt-dlp is not installed. Run: pip3 install yt-dlp"
-        )
-
+    safe_prefix = _sanitize_filename(filename_prefix)
     out_directory = Path(out_dir or tempfile.mkdtemp(prefix="zen_video_"))
     out_directory.mkdir(parents=True, exist_ok=True)
 
-    output_template = str(out_directory / f"{filename_prefix}_%(id)s.%(ext)s")
+    output_template = str(out_directory / f"{safe_prefix}_%(id)s.%(ext)s")
 
     ydl_opts = {
         "format": "bestaudio/best",
@@ -85,11 +103,11 @@ def download_audio(
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(video_url, download=True)
             video_id = info.get("id", "unknown")
-            audio_path = str(out_directory / f"{filename_prefix}_{video_id}.mp3")
+            audio_path = str(out_directory / f"{safe_prefix}_{video_id}.mp3")
 
             if not os.path.exists(audio_path):
                 # yt-dlp may use a slightly different extension; find the file
-                candidates = list(out_directory.glob(f"{filename_prefix}_{video_id}.*"))
+                candidates = list(out_directory.glob(f"{safe_prefix}_{video_id}.*"))
                 if not candidates:
                     raise DownloadError(
                         f"Audio file not found after download for video_id={video_id}"
@@ -106,7 +124,17 @@ def download_audio(
 
 
 def cleanup_audio(path: str) -> None:
-    """Delete the audio file after transcription (optional cleanup)."""
+    """Delete a downloaded audio file after transcription.
+
+    Args:
+        path: Absolute path string to the audio file to delete.
+
+    Returns:
+        None
+
+    Raises:
+        Nothing — OSError is caught and logged as a warning.
+    """
     try:
         if path and os.path.exists(path):
             os.remove(path)

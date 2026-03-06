@@ -5,25 +5,41 @@ Interacts with generative AI models (Gemini 2.5 Flash) to synthesize
 long video transcripts and community comments into cohesive, user-friendly
 civic narratives.
 """
+from __future__ import annotations
+
 import logging
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
+try:
+    import google.generativeai as genai
+    HAS_GENAI = True
+except (ImportError, ModuleNotFoundError):
+    HAS_GENAI = False
+    genai = None
 
 import config
 
 logger = logging.getLogger(__name__)
 
 
-def _get_gemini_client():
-    """Initialise and return a Gemini client, or None if unavailable."""
+def _get_gemini_client() -> Optional[genai.Client]:
+    """Initialise and return a Gemini client, or None if unavailable.
+
+    Args:
+        None
+
+    Returns:
+        A configured genai.Client instance if GEMINI_API_KEY is set,
+        or None if the key is missing or initialisation fails.
+
+    Raises:
+        Nothing — all errors are caught and logged internally.
+    """
     if not config.GEMINI_API_KEY:
         logger.warning("GEMINI_API_KEY not set — skipping Gemini call.")
         return None
     try:
-        from google import genai
         return genai.Client(api_key=config.GEMINI_API_KEY)
-    except ImportError:
-        logger.error("google-genai SDK not installed. Run: pip install google-genai")
-        return None
     except Exception as e:
         logger.error("Failed to initialise Gemini client: %s", e)
         return None
@@ -34,19 +50,21 @@ def generate_video_summary(
     question: Optional[str] = None,
     language: Optional[str] = None,
 ) -> Optional[str]:
-    """
-    Ask Gemini to produce a crisp, plain-language summary of a YouTube
-    video so the user understands what is in it without watching.
+    """Ask Gemini to produce a plain-language summary of a YouTube video.
 
-    Parameters
-    ----------
-    text     : Full transcript or description of the video.
-    question : The original user question (used to focus the summary).
-    language : Detected language of the video (e.g. 'hi', 'en', 'ta').
+    Args:
+        text: Full transcript or description of the video.
+        question: The original user question used to focus the summary.
+            Pass None if no specific question context is needed.
+        language: Detected language of the video (e.g. 'hi', 'en', 'ta').
+            Pass None or 'unknown' if language is not detected.
 
-    Returns
-    -------
-    A short, human-readable summary string, or None on failure.
+    Returns:
+        A short, human-readable summary string of 3-4 sentences,
+        or None if the client is unavailable or the text is too short.
+
+    Raises:
+        Nothing — all errors are caught and logged internally.
     """
     client = _get_gemini_client()
     if not client or not text or len(text.strip()) < 30:
@@ -94,13 +112,58 @@ def generate_video_summary(
         return None
 
 
+def summarize_item(text: str, source: str = "content") -> Optional[str]:
+    """Generate a 1-2 sentence summary of a tweet or video in very simple language.
+
+    Args:
+        text: The tweet text or video description/title to summarize.
+        source: Either "tweet" or "video" to tailor the prompt.
+
+    Returns:
+        A short, plain-language summary string, or None if unavailable.
+    """
+    client = _get_gemini_client()
+    if not client or not text or len(text.strip()) < 15:
+        return None
+
+    prompt = (
+        "Summarize the following in 1-2 simple sentences that anyone can understand. "
+        "Use the simplest possible language like you're explaining to a 10-year-old. "
+        "Get straight to the point — what is this about and what's important?\n\n"
+        f"{text[:3000]}"
+    )
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        if response and response.text:
+            return response.text.strip()
+        return None
+    except Exception as e:
+        logger.error("Gemini summarize_item failed: %s", e)
+        return None
+
+
 def generate_video_narrative(
     transcript_text: str,
     top_comments: List[Dict[str, Any]],
 ) -> Optional[str]:
-    """
-    Sends the transcript and top comments to Gemini to generate
-    a highly readable 3-part narrative synthesis.
+    """Ask Gemini to generate a 3-part narrative from a transcript and comments.
+
+    Args:
+        transcript_text: Full audio transcript text of the YouTube video.
+        top_comments: List of ranked comment dicts, each containing
+            'author' and 'comment' keys.
+
+    Returns:
+        A cohesive 3-paragraph narrative string covering core facts,
+        warnings, and public sentiment, or None if the client is
+        unavailable or the API call fails.
+
+    Raises:
+        Nothing — all errors are caught and logged internally.
     """
     client = _get_gemini_client()
     if not client:

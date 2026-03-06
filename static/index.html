@@ -518,6 +518,421 @@
       gap: 16px;
     }
 
+    /* ── Tab Navigation ─────────────────────────────────────────────── */
+    .tab-nav {
+      display: flex;
+      gap: 0;
+      margin-bottom: 20px;
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 12px 20px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      border-radius: 10px;
+      transition: all var(--transition);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      letter-spacing: 0.3px;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+      background: rgba(59, 130, 246, 0.06);
+    }
+
+    .tab-btn.active {
+      background: rgba(59, 130, 246, 0.12);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+
+    .tab-btn.comment-tab:hover {
+      background: rgba(16, 185, 129, 0.06);
+    }
+
+    .tab-btn.comment-tab.active {
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+    }
+
+    .tab-btn.opinion-tab:hover {
+      background: rgba(168, 85, 247, 0.06);
+    }
+
+    .tab-btn.opinion-tab.active {
+      background: rgba(168, 85, 247, 0.15);
+      color: #c084fc;
+    }
+
+    .tab-btn.active.info-tab {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(34, 197, 94, 0.1));
+      color: #60a5fa;
+    }
+
+    .tab-btn.active.problem-tab {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(245, 158, 11, 0.1));
+      color: #f87171;
+    }
+
+    .tab-badge {
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .info-tab .tab-badge {
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+    }
+
+    .problem-tab .tab-badge {
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ── Problem step card overrides ─────────────────────────────────── */
+    .step-card.problem-card {
+      border-left: 3px solid #ef4444;
+    }
+
+    .step-card.problem-card.pcat-complaint {
+      border-left-color: #ef4444;
+    }
+
+    .step-card.problem-card.pcat-issue {
+      border-left-color: #f59e0b;
+    }
+
+    .step-card.problem-card.pcat-grievance {
+      border-left-color: #a855f7;
+    }
+
+    .step-card.problem-card.pcat-help_needed {
+      border-left-color: #3b82f6;
+    }
+
+    .step-card.problem-card.pcat-general {
+      border-left-color: #9ca3af;
+    }
+
+    .step-card.problem-card .step-number {
+      background: rgba(239, 68, 68, 0.15);
+      color: #ef4444;
+    }
+
+    .step-card.problem-card .source-badge {
+      background: rgba(239, 68, 68, 0.12);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .problem-category-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      margin-top: 6px;
+      text-transform: uppercase;
+    }
+
+    .problem-category-tag.cat-complaint {
+      background: rgba(239, 68, 68, 0.12);
+      color: #f87171;
+    }
+
+    .problem-category-tag.cat-issue {
+      background: rgba(245, 158, 11, 0.12);
+      color: #fbbf24;
+    }
+
+    .problem-category-tag.cat-grievance {
+      background: rgba(168, 85, 247, 0.12);
+      color: #a78bfa;
+    }
+
+    .problem-category-tag.cat-help_needed {
+      background: rgba(59, 130, 246, 0.12);
+      color: #60a5fa;
+    }
+
+    .problem-category-tag.cat-general {
+      background: rgba(156, 163, 175, 0.12);
+      color: #9ca3af;
+    }
+
+    /* ── Problem Dashboard ─────────────────────────────────────────── */
+    .problem-dashboard {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+      margin-bottom: 20px;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .problem-stat {
+      text-align: center;
+      padding: 12px 8px;
+      border-radius: 10px;
+      transition: transform 0.2s;
+    }
+
+    .problem-stat:hover {
+      transform: translateY(-2px);
+    }
+
+    .problem-stat .stat-icon {
+      font-size: 22px;
+      margin-bottom: 4px;
+    }
+
+    .problem-stat .stat-count {
+      font-size: 24px;
+      font-weight: 900;
+      line-height: 1;
+    }
+
+    .problem-stat .stat-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 4px;
+      opacity: 0.8;
+    }
+
+    .problem-stat.stat-complaint {
+      background: rgba(239, 68, 68, 0.08);
+      color: #f87171;
+    }
+
+    .problem-stat.stat-issue {
+      background: rgba(245, 158, 11, 0.08);
+      color: #fbbf24;
+    }
+
+    .problem-stat.stat-grievance {
+      background: rgba(168, 85, 247, 0.08);
+      color: #a78bfa;
+    }
+
+    .problem-stat.stat-help {
+      background: rgba(59, 130, 246, 0.08);
+      color: #60a5fa;
+    }
+
+    .problem-stat.stat-general {
+      background: rgba(156, 163, 175, 0.08);
+      color: #9ca3af;
+    }
+
+    .tab-empty {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .tab-empty .tab-empty-icon {
+      font-size: 40px;
+      margin-bottom: 12px;
+    }
+
+    /* ── Per-item Summary Box ──────────────────────────────────────────── */
+    .item-summary-box {
+      margin: 8px 0;
+      padding: 10px 14px;
+      background: rgba(59, 130, 246, 0.06);
+      border-left: 3px solid rgba(59, 130, 246, 0.3);
+      border-radius: 0 8px 8px 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+
+    .item-summary-box .summary-label {
+      font-size: 11px;
+      font-weight: 800;
+      color: #60a5fa;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+
+    .step-card.problem-card .item-summary-box {
+      background: rgba(239, 68, 68, 0.06);
+      border-left-color: rgba(239, 68, 68, 0.3);
+    }
+
+    .step-card.problem-card .item-summary-box .summary-label {
+      color: #f87171;
+    }
+
+    /* ── Comment Card ──────────────────────────────────────────────────── */
+    .comment-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 12px;
+      animation: fadeSlideUp 0.4s ease both;
+    }
+
+    .comment-card .comment-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .comment-card .comment-author {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .comment-card .comment-body {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .comment-card .comment-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .comment-card .comment-video-link {
+      font-size: 11px;
+      color: var(--muted);
+      text-decoration: none;
+      background: rgba(59, 130, 246, 0.06);
+      padding: 3px 8px;
+      border-radius: 6px;
+      max-width: 200px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .comment-card .comment-video-link:hover {
+      color: #60a5fa;
+    }
+
+    .comment-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    .comment-label.label-info {
+      background: rgba(59, 130, 246, 0.12);
+      color: #60a5fa;
+    }
+
+    .comment-label.label-problem {
+      background: rgba(239, 68, 68, 0.12);
+      color: #f87171;
+    }
+
+    .comment-label.label-opinion {
+      background: rgba(168, 85, 247, 0.12);
+      color: #c084fc;
+    }
+
+    .comment-card .like-count {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .translate-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 10px;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.08);
+      color: #818cf8;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .translate-btn:hover {
+      background: rgba(99, 102, 241, 0.18);
+      transform: translateY(-1px);
+    }
+
+    .translate-btn.loading {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
+    .translate-btn.done {
+      background: rgba(34, 197, 94, 0.1);
+      color: #34d399;
+      border-color: rgba(34, 197, 94, 0.3);
+      cursor: default;
+    }
+
     /* ── Global Summary Box ──────────────────────────────────────────── */
     .global-summary-box {
       margin-top: 20px;
@@ -1132,7 +1547,36 @@
         <span class="results-count" id="resultsCount">0 sources</span>
       </div>
       <div id="globalSummaryContainer"></div>
-      <div class="steps-list" id="stepsList"></div>
+
+      <!-- Tab Navigation -->
+      <div class="tab-nav" id="tabNav" style="display:none;">
+        <button class="tab-btn info-tab active" onclick="switchTab('info')" id="infoTabBtn">
+          📘 Information <span class="tab-badge" id="infoBadge">0</span>
+        </button>
+        <button class="tab-btn opinion-tab" onclick="switchTab('opinions')" id="opinionTabBtn">
+          💭 Opinions <span class="tab-badge" id="opinionBadge">0</span>
+        </button>
+        <button class="tab-btn problem-tab" onclick="switchTab('problems')" id="problemTabBtn">
+          ⚠️ Problems <span class="tab-badge" id="problemBadge">0</span>
+        </button>
+        <button class="tab-btn comment-tab" onclick="switchTab('comments')" id="commentTabBtn">
+          💬 Comments <span class="tab-badge" id="commentBadge">0</span>
+        </button>
+      </div>
+
+      <!-- Tab Panels -->
+      <div class="tab-panel active" id="infoPanel">
+        <div class="steps-list" id="infoStepsList"></div>
+      </div>
+      <div class="tab-panel" id="opinionPanel">
+        <div class="steps-list" id="opinionStepsList"></div>
+      </div>
+      <div class="tab-panel" id="problemPanel">
+        <div class="steps-list" id="problemStepsList"></div>
+      </div>
+      <div class="tab-panel" id="commentPanel">
+        <div class="steps-list" id="commentsList"></div>
+      </div>
     </div>
 
   </main>
@@ -1203,12 +1647,13 @@
       hide('results');
       hide('loading');
 
-      const stepsEl = document.getElementById('stepsList');
-      stepsEl.innerHTML = '';
+      document.getElementById('infoStepsList').innerHTML = '';
+      document.getElementById('problemStepsList').innerHTML = '';
 
       show('loading');
 
       try {
+        console.log('📤 Sending query to /query endpoint...');
         const res = await fetch('/query', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1216,20 +1661,38 @@
         });
 
         hide('loading');
+        console.log('Response status:', res.status, 'ok:', res.ok);
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
+          console.error('❌ Server error response:', err);
           showError(err.detail || `Server error ${res.status}`);
           return;
         }
 
         const data = await res.json();
-        renderMeta(data);
-        renderSteps(data);
+        console.log('✅ API Response received:', data);
+        console.log('Steps in response:', data.steps);
+
+        try {
+          renderMeta(data);
+          console.log('✅ renderMeta completed');
+        } catch (metaErr) {
+          console.error('❌ Error in renderMeta:', metaErr);
+        }
+
+        try {
+          renderSteps(data);
+          console.log('✅ renderSteps completed');
+        } catch (stepErr) {
+          console.error('❌ Error in renderSteps:', stepErr);
+          showError('Error rendering results: ' + stepErr.message);
+        }
 
       } catch (err) {
         hide('loading');
-        showError('Could not connect to the server. Make sure the backend is running on port 8000.');
+        console.error('❌ Fetch error:', err);
+        showError('Could not connect to the server. Make sure the backend is running on port 9000.');
       } finally {
         btn.disabled = false;
         btn.innerHTML = `<svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" /></svg> Ask Now`;
@@ -1270,74 +1733,87 @@
       metaBar.classList.add('visible');
     }
 
-    // ── Render step cards ──────────────────────────────────────────────
-    function renderSteps(data) {
-      const steps = data.steps || [];
-      const stepsEl = document.getElementById('stepsList');
-      const resultsEl = document.getElementById('results');
-      const globalEl = document.getElementById('globalSummaryContainer');
+    // ── Tab switching ──────────────────────────────────────────────────
+    function switchTab(tab) {
+      const buttons = {
+        info: document.getElementById('infoTabBtn'),
+        opinions: document.getElementById('opinionTabBtn'),
+        problems: document.getElementById('problemTabBtn'),
+        comments: document.getElementById('commentTabBtn'),
+      };
+      const panels = {
+        info: document.getElementById('infoPanel'),
+        opinions: document.getElementById('opinionPanel'),
+        problems: document.getElementById('problemPanel'),
+        comments: document.getElementById('commentPanel'),
+      };
 
-      document.getElementById('resultsCount').textContent =
-        `${steps.length} Result${steps.length !== 1 ? 's' : ''} (PageRank Sorted)`;
+      Object.values(buttons).forEach(b => b.classList.remove('active'));
+      Object.values(panels).forEach(p => p.classList.remove('active'));
 
-      resultsEl.style.display = 'block';
-      globalEl.innerHTML = '';
+      if (buttons[tab]) buttons[tab].classList.add('active');
+      if (panels[tab]) panels[tab].classList.add('active');
+    }
 
-      if (data.global_summary) {
-        globalEl.innerHTML = `
-          <div class="global-summary-box">
-            <p>${escHtml(data.global_summary)}</p>
-            <ul>
-              ${(data.global_key_points || []).map(kp => `<li>${escHtml(kp)}</li>`).join('')}
-            </ul>
+    // ── Build step card HTML ──────────────────────────────────────────
+    function buildStepCard(step, i, isProblem) {
+      const isOff = step.is_official;
+      const platform = detectPlatform(step.source);
+      const credPct = Math.round((step.credibility_score || 0) * 100);
+      const delay = i * 0.07;
+
+      let typeClass = isProblem ? 'problem-card' : (isOff ? 'official' : 'community');
+      if (isProblem && step.problem_category) {
+        typeClass += ' pcat-' + step.problem_category;
+      }
+      let badgeHtml = isProblem
+        ? '<span class="source-badge" style="background:rgba(239,68,68,0.12);color:#f87171;border:1px solid rgba(239,68,68,0.3)">\u26a0 Problem</span>'
+        : `<span class="source-badge">${isOff ? '\u2713 Official' : '\u26a0 Community'}</span>`;
+
+      // Problem category tag
+      const catIcons = { complaint: '\ud83d\udce2', issue: '\u26a0\ufe0f', grievance: '\ud83d\udea9', help_needed: '\ud83c\udd98', general: '\u2757' };
+      const catLabels = { complaint: 'Complaint', issue: 'Technical Issue', grievance: 'Grievance', help_needed: 'Help Needed', general: 'Problem' };
+      let categoryHtml = '';
+      if (isProblem && step.problem_category) {
+        const cat = step.problem_category;
+        const icon = catIcons[cat] || '\u2757';
+        const label = catLabels[cat] || 'Problem';
+        categoryHtml = `<span class="problem-category-tag cat-${cat}">${icon} ${label}</span>`;
+      }
+
+      let metricsHtml = '';
+      if (typeof step.query_relevance === 'number' || typeof step.pagerank_consensus === 'number') {
+        const relVal = step.query_relevance !== undefined ? Math.round(step.query_relevance * 100) : '--';
+        const prVal = step.pagerank_consensus !== undefined ? Math.round(step.pagerank_consensus * 100) : '--';
+        metricsHtml = `
+          <div class="metric-badges">
+            <div class="metric-badge metric-relevance" title="Exact match similarity to your query.">
+              🎯 Match: ${relVal}%
+            </div>
+            <div class="metric-badge metric-consensus ${prVal > 50 ? 'high' : ''}" title="Cross-source corroboration consensus (LexRank).">
+              ${prVal > 50 ? '✨' : '🕸️'} Consensus: ${prVal}%
+            </div>
           </div>
         `;
       }
 
-      if (steps.length === 0) {
-        stepsEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">🔍</div>
-          <p>No results found. Try rephrasing your question<br/>or check your API keys in <code>.env</code>.</p>
-        </div>
-      `;
-        return;
-      }
-
-      stepsEl.innerHTML = steps.map((step, i) => {
-        const isOff = step.is_official;
-        const platform = detectPlatform(step.source);
-        const credPct = Math.round((step.credibility_score || 0) * 100);
-        const delay = i * 0.07;
-
-        let metricsHtml = '';
-        if (typeof step.query_relevance === 'number' || typeof step.pagerank_consensus === 'number') {
-          const relVal = step.query_relevance !== undefined ? Math.round(step.query_relevance * 100) : '--';
-          const prVal = step.pagerank_consensus !== undefined ? Math.round(step.pagerank_consensus * 100) : '--';
-
-          metricsHtml = `
-             <div class="metric-badges">
-               <div class="metric-badge metric-relevance" title="Exact match similarity to your query.">
-                 🎯 Match: ${relVal}%
-               </div>
-               <div class="metric-badge metric-consensus ${prVal > 50 ? 'high' : ''}" title="Cross-source corroboration consensus (LexRank).">
-                 ${prVal > 50 ? '✨' : '🕸️'} Consensus: ${prVal}%
-               </div>
-             </div>
-           `;
-        }
-
-        return `
-        <div class="step-card ${isOff ? 'official' : 'community'}" style="animation-delay:${delay}s">
+      return `
+        <div class="step-card ${typeClass}" style="animation-delay:${delay}s">
           <div class="card-top">
             <div class="step-number">${step.step}</div>
             <div class="card-title">
               ${escHtml(step.title || 'Relevant Information')}
-              ${step.language_label ? `<span class="yt-lang-tag">🗣️ ${escHtml(step.language_label)}</span>` : ''}
             </div>
-            <span class="source-badge">${isOff ? '✓ Official' : '⚠ Community'}</span>
+            ${badgeHtml}
           </div>
           <div class="card-details">${escHtml(step.details || '')}</div>
+          ${step.item_summary ? `
+            <div class="item-summary-box">
+              <div class="summary-label">📝 Simple Summary</div>
+              ${escHtml(step.item_summary)}
+            </div>
+          ` : ''}
+          ${categoryHtml}
           ${metricsHtml}
           ${step.transcription_summary ? `
             <div class="transcription-box">
@@ -1380,16 +1856,169 @@
           </div>
         </div>
       `;
-      }).join('');
+    }
+
+    // ── Render step cards ──────────────────────────────────────────────
+    function renderSteps(data) {
+      const infoSteps = data.information_steps || [];
+      const opinionSteps = data.opinion_steps || [];
+      const problemSteps = data.problem_steps || [];
+      const allSteps = data.steps || [];
+      const allComments = data.all_comments || [];
+      const totalCount = allSteps.length;
+
+      const resultsEl = document.getElementById('results');
+      const tabNav = document.getElementById('tabNav');
+      const infoList = document.getElementById('infoStepsList');
+      const opinionList = document.getElementById('opinionStepsList');
+      const problemList = document.getElementById('problemStepsList');
+      const commentList = document.getElementById('commentsList');
+
+      document.getElementById('resultsCount').textContent =
+        `${totalCount} Result${totalCount !== 1 ? 's' : ''} (PageRank Sorted)`;
+
+      resultsEl.style.display = 'block';
+      document.getElementById('globalSummaryContainer').innerHTML = '';
+
+      tabNav.style.display = 'flex';
+      document.getElementById('infoBadge').textContent = infoSteps.length;
+      document.getElementById('opinionBadge').textContent = opinionSteps.length;
+      document.getElementById('problemBadge').textContent = problemSteps.length;
+      document.getElementById('commentBadge').textContent = allComments.length;
+
+      switchTab('info');
+
+      if (totalCount === 0) {
+        infoList.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><p>No results found. Try rephrasing your question.</p></div>`;
+        opinionList.innerHTML = '';
+        problemList.innerHTML = '';
+        commentList.innerHTML = '';
+        return;
+      }
+
+      // Info tab
+      infoList.innerHTML = infoSteps.length > 0
+        ? infoSteps.map((s, i) => buildStepCard(s, i, false)).join('')
+        : `<div class="tab-empty"><div class="tab-empty-icon">📭</div><p>No informational results found.</p></div>`;
+
+      // Opinion tab
+      opinionList.innerHTML = opinionSteps.length > 0
+        ? opinionSteps.map((s, i) => buildStepCard(s, i, false)).join('')
+        : `<div class="tab-empty"><div class="tab-empty-icon">💭</div><p>No opinions found for this topic.</p></div>`;
+
+      // Problem tab — with dashboard
+      if (problemSteps.length > 0) {
+        const cats = { complaint: 0, issue: 0, grievance: 0, help_needed: 0, general: 0 };
+        problemSteps.forEach(s => {
+          const c = s.problem_category || 'general';
+          cats[c] = (cats[c] || 0) + 1;
+        });
+
+        const dashboard = `
+          <div class="problem-dashboard">
+            <div class="problem-stat stat-complaint">
+              <div class="stat-icon">🔴</div>
+              <div class="stat-count">${cats.complaint}</div>
+              <div class="stat-label">Complaints</div>
+            </div>
+            <div class="problem-stat stat-issue">
+              <div class="stat-icon">🟡</div>
+              <div class="stat-count">${cats.issue}</div>
+              <div class="stat-label">Issues</div>
+            </div>
+            <div class="problem-stat stat-grievance">
+              <div class="stat-icon">🟣</div>
+              <div class="stat-count">${cats.grievance}</div>
+              <div class="stat-label">Grievances</div>
+            </div>
+            <div class="problem-stat stat-help">
+              <div class="stat-icon">🔵</div>
+              <div class="stat-count">${cats.help_needed}</div>
+              <div class="stat-label">Help Needed</div>
+            </div>
+            <div class="problem-stat stat-general">
+              <div class="stat-icon">⚪</div>
+              <div class="stat-count">${cats.general}</div>
+              <div class="stat-label">General</div>
+            </div>
+          </div>
+        `;
+        problemList.innerHTML = dashboard + problemSteps.map((s, i) => buildStepCard(s, i, true)).join('');
+      } else {
+        problemList.innerHTML = `<div class="tab-empty"><div class="tab-empty-icon">✅</div><p>No problems or complaints reported.</p></div>`;
+      }
+
+      // Comments tab — partitioned into 3 sections
+      if (allComments.length > 0) {
+        const infoC = allComments.filter(c => c.content_type === 'information');
+        const opinionC = allComments.filter(c => c.content_type === 'opinion');
+        const problemC = allComments.filter(c => c.content_type === 'problem');
+
+        function buildCC(comments) {
+          let globalIdx = 0;
+          return comments.map((c, i) => {
+            const cid = 'comment-' + (globalIdx++) + '-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5);
+            const isProblem = c.content_type === 'problem';
+            const isOpinion = c.content_type === 'opinion';
+            const labelClass = isProblem ? 'label-problem' : isOpinion ? 'label-opinion' : 'label-info';
+            const labelText = isProblem
+              ? ('⚠️ ' + (c.problem_category || 'Problem').replace('_', ' '))
+              : isOpinion ? '💭 Opinion' : '📘 Information';
+            const textB64 = btoa(unescape(encodeURIComponent(c.text)));
+            const translateBtn = `<button class="translate-btn" data-cid="${cid}" data-text="${textB64}" data-lang="${c.lang_code || 'auto'}" onclick="translateComment(this)">🌐 Translate</button>`;
+            return `
+              <div class="comment-card" style="animation-delay:${i * 0.04}s">
+                <div class="comment-header">
+                  <div class="comment-author">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                      <circle cx="12" cy="7" r="4"></circle>
+                    </svg>
+                    ${escHtml(c.author || 'Anonymous')}
+                  </div>
+                  <span class="comment-label ${labelClass}">${labelText}</span>
+                </div>
+                <div class="comment-body" id="${cid}">${escHtml(c.text)}</div>
+                <div class="comment-meta">
+
+                  ${translateBtn}
+                  ${c.video_title ? `<a href="${escHtml(c.video_url)}" target="_blank" class="comment-video-link" title="${escHtml(c.video_title)}">🎥 ${escHtml(c.video_title)}</a>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+
+        let html = '';
+        if (infoC.length > 0) {
+          html += `<h4 style="color:#60a5fa; margin:16px 0 8px; font-size:14px; font-weight:800;">📘 Information (${infoC.length})</h4>`;
+          html += buildCC(infoC);
+        }
+        if (opinionC.length > 0) {
+          html += `<h4 style="color:#c084fc; margin:16px 0 8px; font-size:14px; font-weight:800;">💭 Opinions (${opinionC.length})</h4>`;
+          html += buildCC(opinionC);
+        }
+        if (problemC.length > 0) {
+          html += `<h4 style="color:#f87171; margin:16px 0 8px; font-size:14px; font-weight:800;">⚠️ Problems (${problemC.length})</h4>`;
+          html += buildCC(problemC);
+        }
+        commentList.innerHTML = html;
+      } else {
+        commentList.innerHTML = `<div class="tab-empty"><div class="tab-empty-icon">💬</div><p>No YouTube comments found for this topic.</p></div>`;
+      }
     }
 
     // ── Error display ──────────────────────────────────────────────────
     function showError(msg) {
-      const stepsEl = document.getElementById('stepsList');
       const resultsEl = document.getElementById('results');
       resultsEl.style.display = 'block';
       document.getElementById('resultsCount').textContent = 'Error';
-      stepsEl.innerHTML = `
+      document.getElementById('tabNav').style.display = 'none';
+      document.getElementById('infoPanel').classList.add('active');
+      ['opinionPanel', 'problemPanel', 'commentPanel'].forEach(id =>
+        document.getElementById(id).classList.remove('active')
+      );
+      document.getElementById('infoStepsList').innerHTML = `
       <div class="error-box">
         <span class="error-icon">⚠️</span>
         <div>${escHtml(msg)}</div>
@@ -1403,6 +2032,49 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function escAttr(str) { return String(str).replace(/"/g, '&quot;'); }
+
+    // ── Translation helper ────────────────────────────────────────────
+    async function translateComment(btn) {
+      const cid = btn.getAttribute('data-cid');
+      const textB64 = btn.getAttribute('data-text');
+      const langCode = btn.getAttribute('data-lang');
+      // Decode base64 → UTF-8
+      const originalText = decodeURIComponent(escape(atob(textB64)));
+      const bodyEl = document.getElementById(cid);
+      if (!bodyEl) return;
+
+      btn.classList.add('loading');
+      btn.textContent = '⏳ Translating…';
+
+      try {
+        const resp = await fetch('/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: originalText, lang_code: langCode }),
+        });
+        const data = await resp.json();
+        const translated = data.translated_text || originalText;
+        if (data.note === 'Already in English') {
+          btn.classList.remove('loading');
+          btn.classList.add('done');
+          btn.textContent = '✅ Already in English';
+          btn.onclick = null;
+        } else {
+          bodyEl.innerHTML =
+            `<div style="color:#e2e8f0;margin-bottom:6px;">${escHtml(translated)}</div>` +
+            `<div style="font-size:11px;color:var(--muted);border-top:1px solid rgba(255,255,255,0.06);padding-top:6px;margin-top:4px;">` +
+            `<em>Original:</em> ${escHtml(originalText)}</div>`;
+          btn.classList.remove('loading');
+          btn.classList.add('done');
+          btn.textContent = '✅ Translated';
+          btn.onclick = null;
+        }
+      } catch (err) {
+        btn.classList.remove('loading');
+        btn.textContent = '❌ Failed — Retry';
+        console.error('Translation error:', err);
+      }
+    }
   </script>
 </body>
 

@@ -53,6 +53,8 @@ def test_query_endpoint(mock_fetch, mock_decide, mock_classify, mock_keywords, m
     assert data["domain"] == "civic"
     assert "reddit" in data["platforms_queried"]
     assert "steps" in data
+    assert "information_steps" in data
+    assert "problem_steps" in data
     # Source type 'official' should result in Gov.in URL becoming Official and keeping result
     assert len(data["steps"]) >= 1
     assert data["steps"][0]["is_official"] is True

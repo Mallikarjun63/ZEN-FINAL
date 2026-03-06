@@ -70,7 +70,7 @@ def test_format_output():
             "transcript_language": "hi",
             "language_label": "Hindi",
             "transcription_summary": "Summary",
-            "_pagerank_consensus": 0.5
+            "pagerank_consensus": 0.5
         }
     ]
     
