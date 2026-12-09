@@ -48,10 +48,6 @@ def _ensure_nltk_assets() -> None:
     _NLTK_READY = True
 
 
-# Call once at module load time so assets are ready before any function runs
-_ensure_nltk_assets()
-
-
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def _tokenize_fallback(text: str) -> List[str]:
@@ -89,6 +85,8 @@ def extract_keywords(question: str, max_keywords: int = 10) -> List[str]:
     Raises:
         Nothing — RAKE failures fall back to tokenization silently.
     """
+    _ensure_nltk_assets()
+
     if not question or not question.strip():
         return []
 
